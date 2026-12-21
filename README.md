@@ -18,7 +18,7 @@ A pnpm workspace:
 
 | Path                  | Contents                                                                                                          |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `apps/`               | Deployable services (added as they are built)                                                                     |
+| `apps/inventory/`     | Inventory service (NestJS on Fastify): stock per store and product, reservations                                  |
 | `packages/contracts/` | Shared API and event schemas (Zod), the source of truth for every service boundary                                |
 | `packages/platform/`  | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, webhook signatures |
 
@@ -49,15 +49,22 @@ Order events are published to `checkout.orders.v1`, keyed by `orderId`:
 
 ## Development
 
+Local infrastructure (Postgres, Redis, Redpanda) runs in Docker; ports are bound to `127.0.0.1` only.
+
 ```sh
+docker compose up -d
 pnpm install
-pnpm build
+pnpm build          # packages must be built before services and tests import them
+pnpm test
 pnpm lint
+pnpm --filter @blinkut/inventory start   # http://localhost:3001/health
 ```
+
+Every request gets an `x-correlation-id` (a safe client-supplied value is kept, anything else is replaced), echoed in the response and stamped on every log line.
 
 ## Status
 
-Work in progress: workspace tooling and shared contracts.
+Work in progress: shared contracts, platform package, inventory service skeleton.
 
 ## Requirements
 
