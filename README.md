@@ -32,6 +32,20 @@ Inventory events are published to `inventory.events.v1`, keyed by `storeId:produ
 - `inventory.reservation-confirmed`
 - `inventory.reservation-released`
 
+Order events are published to `checkout.orders.v1`, keyed by `orderId`:
+
+- `order.placed`
+- `order.confirmed`
+- `order.failed` (payment failed or timed out)
+- `order.payment-refunded` (a payment that lands after the order failed is refunded, never confirmed)
+
+## API conventions
+
+- Public HTTP bodies use `snake_case`, matching the evaluation contract (`store_id`, `reservation_id`, ...). Events use `camelCase`.
+- Errors follow [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a stable `code`, e.g. `SOLD_OUT`, `OVERLOADED`, `IDEMPOTENCY_CONFLICT`.
+- Money is integer minor units (`amount_minor`, paise) in `INR`.
+- Payment webhooks carry `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256>` over `"<t>.<raw body>"`.
+
 ## Development
 
 ```sh
