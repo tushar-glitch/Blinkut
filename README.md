@@ -16,10 +16,11 @@ A small set of event-driven TypeScript services (catalog, inventory, checkout, n
 
 A pnpm workspace:
 
-| Path                  | Contents                                                                           |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `apps/`               | Deployable services (added as they are built)                                      |
-| `packages/contracts/` | Shared API and event schemas (Zod), the source of truth for every service boundary |
+| Path                  | Contents                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `apps/`               | Deployable services (added as they are built)                                                                     |
+| `packages/contracts/` | Shared API and event schemas (Zod), the source of truth for every service boundary                                |
+| `packages/platform/`  | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, webhook signatures |
 
 ## Events
 
