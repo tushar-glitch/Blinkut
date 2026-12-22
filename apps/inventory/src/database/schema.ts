@@ -38,7 +38,7 @@ export interface OutboxTable {
   event_type: string;
   envelope: ColumnType<unknown, string, never>;
   created_at: Timestamp;
-  published_at: Date | null;
+  published_at: ColumnType<Date | null, null | undefined, Date | null>;
 }
 
 export interface InventoryDatabase {

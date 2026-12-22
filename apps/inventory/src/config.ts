@@ -5,6 +5,9 @@ export const inventoryConfigSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  RESERVATION_TTL_SECONDS: z.coerce.number().int().positive().default(300),
 });
+
+export const INVENTORY_CONFIG = Symbol('INVENTORY_CONFIG');
 
 export type InventoryConfig = z.infer<typeof inventoryConfigSchema>;

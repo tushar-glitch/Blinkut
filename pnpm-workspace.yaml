@@ -3,3 +3,10 @@ packages:
   - packages/*
 
 engineStrict: true
+
+# Build scripts are opt-in. These come from Testcontainers' Docker client: optional native SSH
+# speed-ups and a version-check postinstall. Nothing we run needs them.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

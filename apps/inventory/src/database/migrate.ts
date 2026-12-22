@@ -1,20 +1,13 @@
 import { createLogger, loadConfig } from '@blinkut/platform';
-import { Migrator } from 'kysely/migration';
 import { inventoryConfigSchema } from '../config.js';
-import { createDatabase, INVENTORY_SCHEMA } from './database.js';
-import { migrationProvider } from './migrations/index.js';
+import { createDatabase } from './database.js';
+import { migrateToLatest } from './migrations/index.js';
 
 const config = loadConfig(inventoryConfigSchema);
 const logger = createLogger('inventory-migrate', { level: config.LOG_LEVEL });
 const db = createDatabase({ url: config.DATABASE_URL, poolMax: 1 });
 
-const migrator = new Migrator({
-  db,
-  provider: migrationProvider,
-  migrationTableSchema: INVENTORY_SCHEMA,
-});
-
-const { error, results = [] } = await migrator.migrateToLatest();
+const { error, results = [] } = await migrateToLatest(db);
 for (const result of results) {
   logger.info({ migration: result.migrationName, status: result.status }, 'migration');
 }

@@ -3,6 +3,9 @@ import pg from 'pg';
 import type { InventoryDatabase } from './schema.js';
 
 export const INVENTORY_SCHEMA = 'inventory';
+export const DATABASE = Symbol('DATABASE');
+
+export type InventoryDb = Kysely<InventoryDatabase>;
 
 export interface DatabaseOptions {
   url: string;

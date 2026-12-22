@@ -55,7 +55,7 @@ Local infrastructure (Postgres, Redis, Redpanda) runs in Docker; ports are bound
 docker compose up -d
 pnpm install
 pnpm build          # packages must be built before services and tests import them
-pnpm test
+pnpm test           # integration tests start Postgres 19 via Testcontainers: Docker must be running
 pnpm lint
 cp apps/inventory/.env.example apps/inventory/.env
 pnpm --filter @blinkut/inventory migrate
@@ -76,9 +76,19 @@ Each service owns a Postgres schema; inventory owns `inventory`. Invariants are 
 
 Migrations are forward-only SQL, registered explicitly and run with `pnpm --filter @blinkut/inventory migrate`.
 
+### Reserving stock
+
+A reservation is one transaction:
+
+1. `UPDATE stock_items SET available = available - qty, reserved = reserved + qty, version = version + 1 WHERE ... AND available >= qty`. Concurrent buyers queue on the row lock and Postgres re-checks the condition against the committed row, so the last unit can only be taken once.
+2. Insert the reservation (`ACTIVE`, expiring after `RESERVATION_TTL_SECONDS`, default 300, computed from the database clock).
+3. Insert `inventory.reservation-created` into the outbox, carrying the new stock level and version.
+
+Either all three happen or none do, so there is no state change without its event and no event without its state change.
+
 ## Status
 
-Work in progress: shared contracts, platform package, inventory service skeleton and schema.
+Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency).
 
 ## Requirements
 
