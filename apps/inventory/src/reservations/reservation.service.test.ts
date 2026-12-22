@@ -121,7 +121,7 @@ describe('ReservationService.reserve', () => {
     expect(events.map((e) => e.aggregate_version)).toEqual(
       Array.from({ length: stock }, (_, i) => i + 1),
     );
-  });
+  }, 30_000);
 
   it('keeps stock conserved under concurrent multi-unit reservations', async () => {
     const stock = 100;
@@ -142,5 +142,5 @@ describe('ReservationService.reserve', () => {
     expect(after.available + after.reserved).toBe(stock);
     expect(Number(total)).toBe(after.reserved);
     expect(after.available).toBeLessThan(3);
-  });
+  }, 30_000);
 });

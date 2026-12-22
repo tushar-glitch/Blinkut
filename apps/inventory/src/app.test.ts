@@ -9,6 +9,7 @@ import { createDatabase } from './database/database.js';
 const config = inventoryConfigSchema.parse({
   DATABASE_URL: 'postgres://unused@127.0.0.1:1/unused',
   JWT_SECRET: 'x'.repeat(32),
+  RESERVATION_SWEEP_INTERVAL_MS: 0,
 });
 const db = createDatabase({ url: config.DATABASE_URL, poolMax: 1 });
 
@@ -64,5 +65,10 @@ describe('inventory app', () => {
     expect(res.statusCode).toBe(404);
     expect(res.headers['content-type']).toContain('application/problem+json');
     expect(res.json()).toMatchObject({ status: 404, code: 'NOT_FOUND', title: 'Not Found' });
+  });
+
+  it('hides the eval hook unless it is enabled', async () => {
+    const res = await app.inject({ method: 'POST', url: '/api/eval/setup', payload: {} });
+    expect(res.statusCode).toBe(404);
   });
 });

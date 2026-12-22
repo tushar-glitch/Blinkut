@@ -87,6 +87,18 @@ A reservation is one transaction:
 
 Either all three happen or none do, so there is no state change without its event and no event without its state change.
 
+### Reservation lifecycle
+
+```
+ACTIVE --hold(order)--> HELD --confirm--> CONFIRMED
+  |                       |
+  +--expired--> RELEASED <+--payment failed / timed out
+```
+
+Every transition is a compare-and-set on the current status, so a retried or duplicated call changes nothing the second time. Confirm takes the units out of `reserved`; a release returns them to `available`. Each writes its event to the outbox in the same transaction. A held reservation is never expired: checkout owns it until it confirms or fails the order.
+
+A sweeper releases expired reservations every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
+
 ### `POST /api/cart/reserve`
 
 Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
@@ -99,9 +111,13 @@ Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
 | 404    | `NOT_FOUND`: the store does not sell this product |
 | 409    | `SOLD_OUT`                                        |
 
+### `POST /api/eval/setup`
+
+Test hook, registered only when `EVAL_ENABLED=true` (otherwise 404). Body `{"store_id", "product_id", "stock", "users"}` (`users` up to 10,000). It resets the product to exactly `stock` available, cancels its open reservations, emits `inventory.stock-adjusted` (`SEEDED`) and returns `{"users": [{"id", "token"}]}`. Tokens last `ACCESS_TOKEN_TTL_SECONDS` (default 3600).
+
 ## Status
 
-Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`.
+Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`, `POST /api/eval/setup`.
 
 ## Requirements
 

@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto';
+import { evalSetupResponseSchema, inventoryEventSchema } from '@blinkut/contracts';
+import { createLogger, verifyAccessToken } from '@blinkut/platform';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../app.js';
+import { inventoryConfigSchema } from '../config.js';
+import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
+
+const JWT_SECRET = 'eval-test-secret-that-is-long-enough';
+
+describe('POST /api/eval/setup', () => {
+  let testDb: TestDatabase;
+  let app: NestFastifyApplication;
+
+  beforeAll(async () => {
+    testDb = await startTestDatabase();
+    const config = inventoryConfigSchema.parse({
+      DATABASE_URL: 'postgres://unused/x',
+      JWT_SECRET,
+      EVAL_ENABLED: 'true',
+    });
+    app = await createApp(createLogger('inventory', { level: 'silent' }), {
+      config,
+      db: testDb.db,
+    });
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  }, 180_000);
+
+  afterAll(async () => {
+    await app.close();
+    await testDb.stop();
+  });
+
+  function setup(storeId: string, stock: number, users: number) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/eval/setup',
+      payload: { store_id: storeId, product_id: 'product-1', stock, users },
+    });
+  }
+
+  function reserve(storeId: string, token: string) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/cart/reserve',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { store_id: storeId, product_id: 'product-1' },
+    });
+  }
+
+  function stockOf(storeId: string) {
+    return testDb.db
+      .selectFrom('stock_items')
+      .select(['available', 'reserved', 'version'])
+      .where('store_id', '=', storeId)
+      .executeTakeFirstOrThrow();
+  }
+
+  it('seeds stock, emits the event and returns users whose tokens work', async () => {
+    const storeId = `store-${randomUUID()}`;
+
+    const res = await setup(storeId, 2, 3);
+
+    expect(res.statusCode).toBe(200);
+    const { users } = evalSetupResponseSchema.parse(res.json());
+    expect(new Set(users.map((user) => user.id)).size).toBe(3);
+    for (const user of users) {
+      expect(await verifyAccessToken(JWT_SECRET, user.token)).toBe(user.id);
+    }
+    expect(await stockOf(storeId)).toEqual({ available: 2, reserved: 0, version: 1 });
+
+    const [event] = await testDb.db
+      .selectFrom('outbox')
+      .select('envelope')
+      .where('message_key', '=', `${storeId}:product-1`)
+      .execute();
+    expect(inventoryEventSchema.parse(event?.envelope)).toMatchObject({
+      eventType: 'inventory.stock-adjusted',
+      aggregateVersion: 1,
+      payload: { stock: { available: 2, reserved: 0 }, reason: 'SEEDED' },
+    });
+
+    const [first, second, third] = users;
+    expect((await reserve(storeId, first?.token ?? '')).statusCode).toBe(201);
+    expect((await reserve(storeId, second?.token ?? '')).statusCode).toBe(201);
+    expect((await reserve(storeId, third?.token ?? '')).statusCode).toBe(409);
+  });
+
+  it('resets a product on re-run and cancels its open reservations', async () => {
+    const storeId = `store-${randomUUID()}`;
+    const { users } = evalSetupResponseSchema.parse((await setup(storeId, 5, 1)).json());
+    await reserve(storeId, users[0]?.token ?? '');
+
+    expect((await setup(storeId, 10, 1)).statusCode).toBe(200);
+
+    expect(await stockOf(storeId)).toEqual({ available: 10, reserved: 0, version: 3 });
+    const reservations = await testDb.db
+      .selectFrom('reservations')
+      .select(['status', 'release_reason'])
+      .where('store_id', '=', storeId)
+      .execute();
+    expect(reservations).toEqual([{ status: 'RELEASED', release_reason: 'CANCELLED' }]);
+  });
+
+  it('rejects an invalid request', async () => {
+    const res = await setup('store-x', -1, 0);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+});
