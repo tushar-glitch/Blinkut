@@ -57,14 +57,28 @@ pnpm install
 pnpm build          # packages must be built before services and tests import them
 pnpm test
 pnpm lint
+cp apps/inventory/.env.example apps/inventory/.env
+pnpm --filter @blinkut/inventory migrate
 pnpm --filter @blinkut/inventory start   # http://localhost:3001/health
 ```
 
 Every request gets an `x-correlation-id` (a safe client-supplied value is kept, anything else is replaced), echoed in the response and stamped on every log line.
 
+## Data model (inventory)
+
+Each service owns a Postgres schema; inventory owns `inventory`. Invariants are enforced by the database, not only by application code:
+
+| Table          | Purpose                                                                        | Guarantees                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `stock_items`  | Stock per store and product (the aggregate)                                    | `available >= 0` and `reserved >= 0` (CHECK), so stock can never go negative; `version` increments on every change |
+| `reservations` | Holds with a TTL: `ACTIVE` → `HELD` → `CONFIRMED`, or `RELEASED` with a reason | a release always has a reason; `HELD`/`CONFIRMED` always reference an order; at most one reservation per order     |
+| `outbox`       | Events written in the same transaction as the state change                     | unique `(message_key, aggregate_version)`; unpublished rows indexed for the relay                                  |
+
+Migrations are forward-only SQL, registered explicitly and run with `pnpm --filter @blinkut/inventory migrate`.
+
 ## Status
 
-Work in progress: shared contracts, platform package, inventory service skeleton.
+Work in progress: shared contracts, platform package, inventory service skeleton and schema.
 
 ## Requirements
 
