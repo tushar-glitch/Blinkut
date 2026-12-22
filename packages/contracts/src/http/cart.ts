@@ -3,7 +3,8 @@ import { z } from 'zod';
 export const reserveRequestSchema = z.object({
   store_id: z.string().min(1),
   product_id: z.string().min(1),
-  qty: z.int().positive(),
+  // Per-request cap keeps one buyer from draining a flash-sale item in a single call.
+  qty: z.int().positive().max(10).default(1),
 });
 
 export const reserveResponseSchema = z.object({

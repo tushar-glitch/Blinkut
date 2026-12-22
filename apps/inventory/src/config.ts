@@ -6,6 +6,7 @@ export const inventoryConfigSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   RESERVATION_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  JWT_SECRET: z.string().min(32),
 });
 
 export const INVENTORY_CONFIG = Symbol('INVENTORY_CONFIG');

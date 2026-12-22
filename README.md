@@ -44,6 +44,7 @@ Order events are published to `checkout.orders.v1`, keyed by `orderId`:
 
 - Public HTTP bodies use `snake_case`, matching the evaluation contract (`store_id`, `reservation_id`, ...). Events use `camelCase`.
 - Errors follow [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a stable `code`, e.g. `SOLD_OUT`, `OVERLOADED`, `IDEMPOTENCY_CONFLICT`.
+- Authenticated endpoints take `Authorization: Bearer <JWT>` (HS256, `sub` = user id, `exp` required).
 - Money is integer minor units (`amount_minor`, paise) in `INR`.
 - Payment webhooks carry `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256>` over `"<t>.<raw body>"`.
 
@@ -86,9 +87,21 @@ A reservation is one transaction:
 
 Either all three happen or none do, so there is no state change without its event and no event without its state change.
 
+### `POST /api/cart/reserve`
+
+Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
+
+| Status | Body                                              |
+| ------ | ------------------------------------------------- |
+| 201    | `{"reservation_id", "expires_at"}`                |
+| 400    | `VALIDATION_FAILED`                               |
+| 401    | `UNAUTHORIZED`                                    |
+| 404    | `NOT_FOUND`: the store does not sell this product |
+| 409    | `SOLD_OUT`                                        |
+
 ## Status
 
-Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency).
+Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`.
 
 ## Requirements
 

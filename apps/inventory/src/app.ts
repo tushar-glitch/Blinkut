@@ -9,10 +9,13 @@ import {
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AppModule } from './app.module.js';
+import { AppModule, type AppDependencies } from './app.module.js';
 import { NestPinoLogger } from './infrastructure/nest-logger.js';
 
-export async function createApp(logger: PinoLogger): Promise<NestFastifyApplication> {
+export function createApp(
+  logger: PinoLogger,
+  dependencies: AppDependencies,
+): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({
     loggerInstance: logger,
     genReqId: (req: IncomingMessage) => correlationIdFrom(req.headers[CORRELATION_ID_HEADER]),
@@ -24,7 +27,5 @@ export async function createApp(logger: PinoLogger): Promise<NestFastifyApplicat
   });
 
   Logger.overrideLogger(new NestPinoLogger(logger));
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
-  app.enableShutdownHooks();
-  return app;
+  return NestFactory.create<NestFastifyApplication>(AppModule.forRoot(dependencies), adapter);
 }

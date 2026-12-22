@@ -2,6 +2,15 @@ import { createLogger } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { inventoryConfigSchema } from './config.js';
+import { createDatabase } from './database/database.js';
+
+// No query runs in these tests; the pool never opens a connection.
+const config = inventoryConfigSchema.parse({
+  DATABASE_URL: 'postgres://unused@127.0.0.1:1/unused',
+  JWT_SECRET: 'x'.repeat(32),
+});
+const db = createDatabase({ url: config.DATABASE_URL, poolMax: 1 });
 
 describe('inventory app', () => {
   const lines: Record<string, unknown>[] = [];
@@ -15,13 +24,14 @@ describe('inventory app', () => {
         },
       },
     });
-    app = await createApp(logger);
+    app = await createApp(logger, { config, db });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
 
   afterAll(async () => {
     await app.close();
+    await db.destroy();
   });
 
   it('reports health', async () => {
@@ -47,5 +57,12 @@ describe('inventory app', () => {
       headers: { 'x-correlation-id': 'bad id with spaces' },
     });
     expect(res.headers['x-correlation-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('renders unknown routes as problem details', async () => {
+    const res = await app.inject({ method: 'GET', url: '/nope' });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.json()).toMatchObject({ status: 404, code: 'NOT_FOUND', title: 'Not Found' });
   });
 });

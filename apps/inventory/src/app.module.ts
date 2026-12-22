@@ -1,7 +1,29 @@
-import { Module } from '@nestjs/common';
+import { Module, type DynamicModule } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { INVENTORY_CONFIG, type InventoryConfig } from './config.js';
+import { DATABASE, type InventoryDb } from './database/database.js';
 import { HealthController } from './health.controller.js';
+import { ProblemFilter } from './http/problem.js';
+import { CartController } from './reservations/cart.controller.js';
+import { ReservationService } from './reservations/reservation.service.js';
 
-@Module({
-  controllers: [HealthController],
-})
-export class AppModule {}
+export interface AppDependencies {
+  config: InventoryConfig;
+  db: InventoryDb;
+}
+
+@Module({})
+export class AppModule {
+  static forRoot({ config, db }: AppDependencies): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [HealthController, CartController],
+      providers: [
+        { provide: INVENTORY_CONFIG, useValue: config },
+        { provide: DATABASE, useValue: db },
+        { provide: APP_FILTER, useClass: ProblemFilter },
+        ReservationService,
+      ],
+    };
+  }
+}
