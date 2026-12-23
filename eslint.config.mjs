@@ -30,5 +30,9 @@ export default tseslint.config(
       },
     },
   },
+  {
+    files: ['loadtest/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly' } },
+  },
   prettier,
 );

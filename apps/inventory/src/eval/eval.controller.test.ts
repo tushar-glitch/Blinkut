@@ -104,6 +104,19 @@ describe('POST /api/eval/setup', () => {
     expect(reservations).toEqual([{ status: 'RELEASED', release_reason: 'CANCELLED' }]);
   });
 
+  it('reports where every unit is, adding up to the seeded stock', async () => {
+    const storeId = `store-${randomUUID()}`;
+    const { users } = evalSetupResponseSchema.parse((await setup(storeId, 4, 1)).json());
+    await reserve(storeId, users[0]?.token ?? '');
+
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/eval/inventory/${storeId}/product-1`,
+    });
+
+    expect(res.json()).toEqual({ available: 3, reserved: 1, sold: 0 });
+  });
+
   it('rejects an invalid request', async () => {
     const res = await setup('store-x', -1, 0);
     expect(res.statusCode).toBe(400);

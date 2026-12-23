@@ -5,7 +5,7 @@ export const inventoryConfigSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3001),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(20),
   RESERVATION_TTL_SECONDS: z.coerce.number().int().positive().default(300),
   // How long checkout may hold a reservation before the sweeper takes it back; must comfortably
   // exceed checkout's payment timeout.
@@ -20,7 +20,9 @@ export const inventoryConfigSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6380'),
   // Spike protection on POST /api/cart/reserve: per-user rate, then a bounded waiting room.
   RESERVE_RATE_LIMIT_PER_SECOND: z.coerce.number().int().positive().default(5),
-  RESERVE_MAX_ACTIVE: z.coerce.number().int().positive().default(20),
+  // Below the pool size: writers of a hot product queue on its row lock anyway, and holds,
+  // sweeps and saga events must still find a free connection.
+  RESERVE_MAX_ACTIVE: z.coerce.number().int().positive().default(8),
   RESERVE_MAX_WAITING: z.coerce.number().int().nonnegative().default(2000),
   RESERVE_MAX_WAIT_MS: z.coerce.number().int().positive().default(1000),
   // 0 turns the relay off.

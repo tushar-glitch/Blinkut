@@ -3,8 +3,8 @@ import {
   type EvalSetupRequest,
   type EvalSetupResponse,
 } from '@blinkut/contracts';
-import { ZodValidationPipe } from '@blinkut/service-kit';
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { ProblemException, ZodValidationPipe } from '@blinkut/service-kit';
+import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { EvalSetupService } from './eval-setup.service.js';
 
 @Controller('api/eval')
@@ -23,5 +23,15 @@ export class EvalController {
       users: body.users,
     });
     return { users };
+  }
+
+  @Get('inventory/:storeId/:productId')
+  async inventory(
+    @Param('storeId') storeId: string,
+    @Param('productId') productId: string,
+  ): Promise<{ available: number; reserved: number; sold: number }> {
+    const snapshot = await this.evalSetup.snapshot(storeId, productId);
+    if (!snapshot) throw new ProblemException(404, 'NOT_FOUND', 'No such store product');
+    return snapshot;
   }
 }

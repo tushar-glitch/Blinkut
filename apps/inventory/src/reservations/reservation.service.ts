@@ -85,7 +85,14 @@ export class ReservationService {
     // One statement, so the row lock is held for a single round trip. The conditional decrement
     // is the oversell guard: concurrent writers queue on the row lock and Postgres re-checks
     // `available >= quantity` against the committed row. The inserts only run if it matched.
-    const { rows } = await sql<ReserveRow>`
+    //
+    // The commit does not wait for the WAL flush, so the hot row's lock is not held for a disk
+    // sync. A database crash can lose the last fraction of a second of reservations together with
+    // their events and stock decrements: those units simply become available again, which can
+    // never oversell. Confirmations, releases and orders stay fully durable.
+    const { rows } = await this.db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL synchronous_commit = off`.execute(trx);
+      return sql<ReserveRow>`
       WITH stock AS (
         UPDATE inventory.stock_items
         SET available = available - ${quantity}, reserved = reserved + ${quantity},
@@ -112,7 +119,8 @@ export class ReservationService {
              (SELECT available FROM inventory.stock_items
               WHERE store_id = ${storeId} AND product_id = ${productId}) AS current_available
       FROM (SELECT) AS one LEFT JOIN reservation ON true
-    `.execute(this.db);
+    `.execute(trx);
+    });
 
     const row = rows[0];
     if (row?.expires_at) return { outcome: 'RESERVED', reservationId, expiresAt: row.expires_at };

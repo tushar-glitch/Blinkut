@@ -8,6 +8,7 @@ import {
 } from '@blinkut/platform';
 import { Logger, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { LogController } from 'fastify';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { NestPinoLogger } from './nest-logger.js';
 
@@ -21,11 +22,27 @@ export function createHttpApp(
   const adapter = new FastifyAdapter({
     loggerInstance: logger,
     genReqId: (req: IncomingMessage) => correlationIdFrom(req.headers[CORRELATION_ID_HEADER]),
+    // One line per request, written by the onResponse hook below. The logger's mixin already
+    // stamps the correlation id on it.
+    logController: new LogController({ disableRequestLogging: true }),
   });
 
   adapter.getInstance().addHook('onRequest', (req, reply, done) => {
     void reply.header(CORRELATION_ID_HEADER, req.id);
     runWithCorrelation({ correlationId: req.id }, done);
+  });
+
+  adapter.getInstance().addHook('onResponse', (req, reply, done) => {
+    req.log.info(
+      {
+        method: req.method,
+        route: req.routeOptions.url ?? req.url,
+        statusCode: reply.statusCode,
+        responseTimeMs: Math.round(reply.elapsedTime * 10) / 10,
+      },
+      'request completed',
+    );
+    done();
   });
 
   Logger.overrideLogger(new NestPinoLogger(logger));

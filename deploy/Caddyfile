@@ -1,22 +1,41 @@
 # The single public entry point. Routes the public API to its service; /internal is never exposed.
+# Upstreams are looked up in Docker's DNS every few seconds, so `docker compose up --scale
+# inventory=3` spreads load over every replica, least-busy first.
+
+(service) {
+	reverse_proxy {
+		dynamic a {args[0]} {args[1]} {
+			refresh 5s
+		}
+		lb_policy least_conn
+		# Keep connections to the services open under a burst instead of the default 32 idle per
+		# host, so a flash sale does not turn into a storm of new TCP connections.
+		transport http {
+			keepalive 2m
+			keepalive_idle_conns 1024
+			keepalive_idle_conns_per_host 512
+		}
+	}
+}
+
 :80 {
 	handle /api/eval/* {
-		reverse_proxy inventory:3001
+		import service inventory 3001
 	}
 	handle /api/cart/* {
-		reverse_proxy inventory:3001
+		import service inventory 3001
 	}
 	handle /api/stores/* {
-		reverse_proxy catalog:3002
+		import service catalog 3002
 	}
 	handle /api/checkout {
-		reverse_proxy checkout:3003
+		import service checkout 3003
 	}
 	handle /api/orders/* {
-		reverse_proxy checkout:3003
+		import service checkout 3003
 	}
 	handle /api/payments/* {
-		reverse_proxy checkout:3003
+		import service checkout 3003
 	}
 	handle /health {
 		respond "ok" 200

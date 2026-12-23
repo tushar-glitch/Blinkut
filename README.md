@@ -150,6 +150,7 @@ Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
 | 401    | `UNAUTHORIZED`                                    |
 | 404    | `NOT_FOUND`: the store does not sell this product |
 | 409    | `SOLD_OUT`                                        |
+| 429    | `OVERLOADED`, with `Retry-After`                  |
 
 ### `POST /api/eval/setup`
 
@@ -203,6 +204,19 @@ The order, to its owner only (404 otherwise).
 ## Mock payment provider
 
 Stands in for a real gateway so the saga meets real-world failure modes. `POST /v1/payments` (`x-internal-token`, idempotent per `order_id`) returns a `PENDING` payment that settles after `SETTLE_DELAY_MIN_MS`..`SETTLE_DELAY_MAX_MS`, failing with probability `PAYMENT_FAILURE_RATE`. The outcome is sent to `WEBHOOK_URL` as `payment.succeeded` / `payment.failed`, signed with `WEBHOOK_SECRET` (`X-Signature: t=..,v1=..`) and retried with backoff on any non-2xx. With probability `WEBHOOK_DROP_RATE` the webhook is never sent (the payment still settles, so the merchant must ask `GET /v1/payments/:id`), and with `WEBHOOK_DUPLICATE_RATE` it is sent twice with the same event id. `POST /v1/payments/:id/refund` refunds a settled payment and reports `payment.refunded`. State is in memory.
+
+## Load test
+
+`loadtest/flash-sale.js` (k6) runs the flash sale against a deployment through its public API: it seeds one hot product at one store (`STOCK`, default 500) for `USERS` buyers (default 1000), fires `RATE` reserve requests per second (default 1000) for `DURATION` (default 30s), and checks out every reservation won.
+
+```sh
+docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadtest \
+  -e BASE_URL=http://caddy grafana/k6:2.4.0 run flash-sale.js
+```
+
+409 and 429 are correct answers during a sale, so only other statuses count as errors. Oversell is judged on inventory's own ledger after the run (`GET /api/eval/inventory/:storeId/:productId`, eval-only, read in one snapshot): sold plus still-reserved units must not exceed the seeded stock, and available + reserved + sold must equal it exactly. Counting won reservations would be wrong: a failed payment legitimately puts its unit back on sale. The run fails on any oversold or unaccounted unit, an error rate of 1% or more, or p95 at or above `P95_MS` (default 500). It prints RPS, p95/p99 overall and per endpoint, error rate and oversell, and writes `loadtest/results/summary.json`.
+
+On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 units): **0 oversold, 0 unaccounted, 0.04% errors**; p95 is CPU-bound there (about 4.8 s for reserve, most of it spent queued), which is what the deployed run measures properly.
 
 ## Status
 

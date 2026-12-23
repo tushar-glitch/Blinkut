@@ -43,6 +43,30 @@ export class EvalSetupService {
     );
   }
 
+  // The ground truth a load test checks oversell against: every unit is available, reserved
+  // (active or held) or sold, and the three always add up to what was seeded.
+  async snapshot(storeId: string, productId: string) {
+    // One statement, so all three numbers come from the same snapshot: read separately, a
+    // confirmation landing in between would count one unit twice.
+    return this.db
+      .selectFrom('stock_items')
+      .select((eb) => [
+        'available',
+        'reserved',
+        eb
+          .selectFrom('reservations')
+          .select(sql<number>`coalesce(sum(quantity), 0)::int`.as('sold'))
+          .where('reservations.store_id', '=', storeId)
+          .where('reservations.product_id', '=', productId)
+          .where('reservations.status', '=', 'CONFIRMED')
+          .$asScalar()
+          .as('sold'),
+      ])
+      .where('store_id', '=', storeId)
+      .where('product_id', '=', productId)
+      .executeTakeFirst();
+  }
+
   private resetStock({ storeId, productId, stock }: EvalSetupCommand): Promise<void> {
     return this.db.transaction().execute(async (trx) => {
       // Stock row first: reserve takes the same lock order, and holding it means no reservation
