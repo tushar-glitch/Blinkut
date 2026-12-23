@@ -1,0 +1,35 @@
+{
+  "name": "@blinkut/service-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "NestJS building blocks every HTTP service shares: app bootstrap with correlation, problem+json errors, validation, auth, pollers",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@blinkut/contracts": "workspace:*",
+    "@blinkut/platform": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@nestjs/common": "12.7.3",
+    "@nestjs/core": "12.7.3",
+    "@nestjs/platform-fastify": "12.7.3",
+    "reflect-metadata": "0.2.2"
+  },
+  "devDependencies": {
+    "@nestjs/common": "12.7.3",
+    "@nestjs/core": "12.7.3",
+    "@nestjs/platform-fastify": "12.7.3",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  }
+}

@@ -3,10 +3,8 @@ import {
   type ReserveRequest,
   type ReserveResponse,
 } from '@blinkut/contracts';
+import { AuthGuard, ProblemException, UserId, ZodValidationPipe } from '@blinkut/service-kit';
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { AuthGuard, UserId } from '../http/auth.guard.js';
-import { ProblemException } from '../http/problem.js';
-import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ReservationService } from './reservation.service.js';
 
 @Controller('api/cart')

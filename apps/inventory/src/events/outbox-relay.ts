@@ -1,4 +1,5 @@
 import { INVENTORY_EVENTS_TOPIC } from '@blinkut/contracts';
+import { Poller } from '@blinkut/service-kit';
 import { KafkaJS } from '@confluentinc/kafka-javascript';
 import {
   Inject,
@@ -10,7 +11,6 @@ import {
 import { sql } from 'kysely';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { DATABASE, type InventoryDb } from '../database/database.js';
-import { Poller } from '../infrastructure/poller.js';
 
 const BATCH_SIZE = 500;
 // Partitions bound consumer parallelism; changing the count later remaps keys, so start generous.

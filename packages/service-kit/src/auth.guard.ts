@@ -7,8 +7,9 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
-import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { ProblemException } from './problem.js';
+
+export const ACCESS_TOKEN_SECRET = Symbol('ACCESS_TOKEN_SECRET');
 
 interface AuthenticatedRequest {
   headers: IncomingHttpHeaders;
@@ -17,17 +18,16 @@ interface AuthenticatedRequest {
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(
-    @Inject(INVENTORY_CONFIG) private readonly config: Pick<InventoryConfig, 'JWT_SECRET'>,
-  ) {}
+  constructor(@Inject(ACCESS_TOKEN_SECRET) private readonly secret: string) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const [scheme, token] = (request.headers.authorization ?? '').split(' ');
     const userId =
-      scheme === 'Bearer' && token ? await verifyAccessToken(this.config.JWT_SECRET, token) : null;
-    if (!userId)
+      scheme === 'Bearer' && token ? await verifyAccessToken(this.secret, token) : null;
+    if (!userId) {
       throw new ProblemException(401, 'UNAUTHORIZED', 'A valid bearer token is required');
+    }
     request.userId = userId;
     return true;
   }

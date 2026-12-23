@@ -1,3 +1,4 @@
+import { Poller } from '@blinkut/service-kit';
 import {
   Inject,
   Injectable,
@@ -6,7 +7,6 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
-import { Poller } from '../infrastructure/poller.js';
 import { ReservationService } from './reservation.service.js';
 
 const BATCH_SIZE = 100;

@@ -3,8 +3,8 @@ import {
   type EvalSetupRequest,
   type EvalSetupResponse,
 } from '@blinkut/contracts';
+import { ZodValidationPipe } from '@blinkut/service-kit';
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
-import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { EvalSetupService } from './eval-setup.service.js';
 
 @Controller('api/eval')

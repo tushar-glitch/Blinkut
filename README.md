@@ -16,11 +16,12 @@ A small set of event-driven TypeScript services (catalog, inventory, checkout, n
 
 A pnpm workspace:
 
-| Path                  | Contents                                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `apps/inventory/`     | Inventory service (NestJS on Fastify): stock per store and product, reservations                                  |
-| `packages/contracts/` | Shared API and event schemas (Zod), the source of truth for every service boundary                                |
-| `packages/platform/`  | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, webhook signatures |
+| Path                    | Contents                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/inventory/`       | Inventory service (NestJS on Fastify): stock per store and product, reservations                                                 |
+| `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
+| `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
+| `packages/service-kit/` | NestJS pieces every HTTP service shares: bootstrap with correlation, problem+json errors, Zod validation, bearer auth, pollers   |
 
 ## Events
 
