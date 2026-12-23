@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { InventoryEvent } from '@blinkut/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { testConfig } from '../testing/config.js';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
 import type { StoreProductsCache } from '../catalog/store-products-cache.js';
 import { StockProjection } from './stock-projection.js';
@@ -66,7 +65,7 @@ describe('StockProjection', () => {
   });
 
   it('skips messages that are not valid inventory events instead of failing', async () => {
-    const projector = new StockProjector(projection, noCache, testConfig());
+    const projector = new StockProjector(projection, noCache);
     await expect(projector.handle(Buffer.from('{not json'))).resolves.toBeUndefined();
     await expect(projector.handle(Buffer.from('{"eventType":"x"}'))).resolves.toBeUndefined();
     await expect(projector.handle(null)).resolves.toBeUndefined();
@@ -74,7 +73,7 @@ describe('StockProjection', () => {
 
   it('projects a valid message', async () => {
     const storeId = `store-${randomUUID()}`;
-    const projector = new StockProjector(projection, noCache, testConfig());
+    const projector = new StockProjector(projection, noCache);
     await projector.handle(Buffer.from(JSON.stringify(stockAdjusted(storeId, 1, 5))));
     expect(await rowOf(storeId)).toEqual({ available: 5, version: 1 });
   });

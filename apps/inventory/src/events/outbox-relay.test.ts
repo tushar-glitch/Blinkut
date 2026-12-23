@@ -7,17 +7,18 @@ import {
 import { KafkaJS } from '@confluentinc/kafka-javascript';
 import { RedpandaContainer, type StartedRedpandaContainer } from '@testcontainers/redpanda';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { InventoryDatabase } from '../database/schema.js';
 import { ReservationService } from '../reservations/reservation.service.js';
 import { StockGate } from '../reservations/stock-gate.js';
+import { OutboxRelay } from '@blinkut/service-kit';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
-import { OutboxRelay } from './outbox-relay.js';
 
 describe('OutboxRelay', () => {
   let testDb: TestDatabase;
   let redpanda: StartedRedpandaContainer;
   let brokers: string[];
   let reservations: ReservationService;
-  const relays: OutboxRelay[] = [];
+  const relays: OutboxRelay<InventoryDatabase>[] = [];
 
   beforeAll(async () => {
     [testDb, redpanda] = await Promise.all([
@@ -37,10 +38,13 @@ describe('OutboxRelay', () => {
     await Promise.all([testDb.stop(), redpanda.stop()]);
   });
 
-  async function newRelay(): Promise<OutboxRelay> {
-    const relay = new OutboxRelay(testDb.db, {
-      KAFKA_BROKERS: brokers,
-      OUTBOX_RELAY_INTERVAL_MS: 0,
+  async function newRelay(): Promise<OutboxRelay<InventoryDatabase>> {
+    const relay = new OutboxRelay({
+      db: testDb.db,
+      schema: 'inventory',
+      topics: [INVENTORY_EVENTS_TOPIC],
+      brokers,
+      intervalMs: 0,
     });
     await relay.connect();
     relays.push(relay);

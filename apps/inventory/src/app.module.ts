@@ -1,11 +1,16 @@
-import { ACCESS_TOKEN_SECRET, HealthController, ProblemFilter } from '@blinkut/service-kit';
+import { INVENTORY_EVENTS_TOPIC } from '@blinkut/contracts';
+import {
+  ACCESS_TOKEN_SECRET,
+  HealthController,
+  OutboxRelay,
+  ProblemFilter,
+} from '@blinkut/service-kit';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { INVENTORY_CONFIG, type InventoryConfig } from './config.js';
-import { DATABASE, type InventoryDb } from './database/database.js';
+import { DATABASE, INVENTORY_SCHEMA, type InventoryDb } from './database/database.js';
 import { EvalSetupService } from './eval/eval-setup.service.js';
 import { EvalController } from './eval/eval.controller.js';
-import { OutboxRelay } from './events/outbox-relay.js';
 import { CartController } from './reservations/cart.controller.js';
 import { ReservationSweeper } from './reservations/reservation-sweeper.js';
 import { StockGate } from './reservations/stock-gate.js';
@@ -34,7 +39,17 @@ export class AppModule {
         ReservationService,
         ReservationSweeper,
         StockGate,
-        OutboxRelay,
+        {
+          provide: OutboxRelay,
+          useFactory: () =>
+            new OutboxRelay({
+              db,
+              schema: INVENTORY_SCHEMA,
+              topics: [INVENTORY_EVENTS_TOPIC],
+              brokers: config.KAFKA_BROKERS,
+              intervalMs: config.OUTBOX_RELAY_INTERVAL_MS,
+            }),
+        },
         ...(config.EVAL_ENABLED ? [EvalSetupService] : []),
       ],
     };

@@ -1,22 +1,10 @@
-import {
-  INVENTORY_EVENTS_TOPIC,
-  inventoryEventSchema,
-  type InventoryEvent,
-} from '@blinkut/contracts';
+import { inventoryEventSchema, type InventoryEvent } from '@blinkut/contracts';
 import { runWithCorrelation } from '@blinkut/platform';
-import { KafkaJS } from '@confluentinc/kafka-javascript';
-import {
-  Inject,
-  Injectable,
-  Logger,
-  type OnApplicationBootstrap,
-  type OnApplicationShutdown,
-} from '@nestjs/common';
-import { CATALOG_CONFIG, type CatalogConfig } from '../config.js';
+import { Injectable, Logger } from '@nestjs/common';
 import { StoreProductsCache } from '../catalog/store-products-cache.js';
 import { StockProjection } from './stock-projection.js';
 
-const GROUP_ID = 'catalog-stock-projector';
+export const PROJECTOR_GROUP_ID = 'catalog-stock-projector';
 
 function parseEvent(value: Buffer | null): InventoryEvent | null {
   try {
@@ -27,38 +15,16 @@ function parseEvent(value: Buffer | null): InventoryEvent | null {
   }
 }
 
-// Consumes inventory events into the read model. Offsets commit only after a message is applied,
-// so delivery is at least once and StockProjection's version guard absorbs the repeats.
+// Applies inventory events to the read model and drops the store's cached response. Redelivery is
+// harmless: StockProjection only moves a row forward in version.
 @Injectable()
-export class StockProjector implements OnApplicationBootstrap, OnApplicationShutdown {
+export class StockProjector {
   private readonly logger = new Logger(StockProjector.name);
-  private readonly consumer: KafkaJS.Consumer;
 
   constructor(
     private readonly projection: StockProjection,
     private readonly cache: StoreProductsCache,
-    @Inject(CATALOG_CONFIG)
-    private readonly config: Pick<CatalogConfig, 'KAFKA_BROKERS' | 'PROJECTOR_ENABLED'>,
-  ) {
-    this.consumer = new KafkaJS.Kafka({
-      kafkaJS: { brokers: config.KAFKA_BROKERS, logLevel: KafkaJS.logLevel.ERROR },
-    }).consumer({ kafkaJS: { groupId: GROUP_ID, fromBeginning: true } });
-  }
-
-  async onApplicationBootstrap(): Promise<void> {
-    if (!this.config.PROJECTOR_ENABLED) return;
-    await this.consumer.connect();
-    await this.consumer.subscribe({ topics: [INVENTORY_EVENTS_TOPIC] });
-    // Events for one store-product share a partition, so per-partition concurrency keeps order.
-    await this.consumer.run({
-      partitionsConsumedConcurrently: 4,
-      eachMessage: ({ message }) => this.handle(message.value),
-    });
-  }
-
-  async onApplicationShutdown(): Promise<void> {
-    if (this.config.PROJECTOR_ENABLED) await this.consumer.disconnect();
-  }
+  ) {}
 
   async handle(value: Buffer | null): Promise<void> {
     const event = parseEvent(value);

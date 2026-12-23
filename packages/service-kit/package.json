@@ -2,7 +2,7 @@
   "name": "@blinkut/service-kit",
   "version": "0.0.0",
   "private": true,
-  "description": "NestJS and Postgres building blocks every service shares: bootstrap with correlation, problem+json errors, validation, auth, pollers, database and migrations",
+  "description": "NestJS, Postgres and Kafka building blocks every service shares: bootstrap with correlation, problem+json errors, validation, auth, pollers, database, outbox relay, event consumers",
   "type": "module",
   "exports": {
     ".": {
@@ -24,6 +24,7 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
+    "@confluentinc/kafka-javascript": "1.11.1",
     "@nestjs/common": "12.7.6",
     "@nestjs/core": "12.7.6",
     "@nestjs/platform-fastify": "12.7.6",
@@ -33,6 +34,7 @@
     "reflect-metadata": "0.2.2"
   },
   "devDependencies": {
+    "@confluentinc/kafka-javascript": "1.11.1",
     "@nestjs/common": "12.7.6",
     "@nestjs/core": "12.7.6",
     "@nestjs/platform-fastify": "12.7.6",
