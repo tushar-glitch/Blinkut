@@ -20,6 +20,7 @@ A pnpm workspace:
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/inventory/`       | Inventory service (NestJS on Fastify): stock per store and product, reservations                                                 |
 | `apps/catalog/`         | Catalog service: per-store stock read model projected from inventory events                                                      |
+| `apps/payment-mock/`    | Mock payment provider: delayed settlement, signed webhooks that are sometimes lost, repeated or retried                          |
 | `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
 | `packages/service-kit/` | NestJS pieces every HTTP service shares: bootstrap with correlation, problem+json errors, Zod validation, bearer auth, pollers   |
@@ -141,6 +142,10 @@ Responses are cached in Redis per store for `CATALOG_CACHE_TTL_MS` (default 2000
 ### `GET /api/stores/:storeId/products`
 
 `{"store_id", "products": [{"product_id", "available", "in_stock", "updated_at"}]}`, ordered by `product_id`; a store with no stock yet returns an empty list.
+
+## Mock payment provider
+
+Stands in for a real gateway so the saga meets real-world failure modes. `POST /v1/payments` (`x-internal-token`, idempotent per `order_id`) returns a `PENDING` payment that settles after `SETTLE_DELAY_MIN_MS`..`SETTLE_DELAY_MAX_MS`, failing with probability `PAYMENT_FAILURE_RATE`. The outcome is sent to `WEBHOOK_URL` as `payment.succeeded` / `payment.failed`, signed with `WEBHOOK_SECRET` (`X-Signature: t=..,v1=..`) and retried with backoff on any non-2xx. With probability `WEBHOOK_DROP_RATE` the webhook is never sent (the payment still settles, so the merchant must ask `GET /v1/payments/:id`), and with `WEBHOOK_DUPLICATE_RATE` it is sent twice with the same event id. `POST /v1/payments/:id/refund` refunds a settled payment and reports `payment.refunded`. State is in memory.
 
 ## Status
 
