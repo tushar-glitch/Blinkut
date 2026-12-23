@@ -8,6 +8,8 @@ export const catalogConfigSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   KAFKA_BROKERS: commaSeparatedSchema.default(['localhost:19092']),
   PROJECTOR_ENABLED: z.stringbool().default(true),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6379'),
+  CATALOG_CACHE_TTL_MS: z.coerce.number().int().positive().default(2000),
 });
 
 export const CATALOG_CONFIG = Symbol('CATALOG_CONFIG');

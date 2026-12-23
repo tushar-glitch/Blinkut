@@ -13,6 +13,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { CATALOG_CONFIG, type CatalogConfig } from '../config.js';
+import { StoreProductsCache } from '../catalog/store-products-cache.js';
 import { StockProjection } from './stock-projection.js';
 
 const GROUP_ID = 'catalog-stock-projector';
@@ -35,6 +36,7 @@ export class StockProjector implements OnApplicationBootstrap, OnApplicationShut
 
   constructor(
     private readonly projection: StockProjection,
+    private readonly cache: StoreProductsCache,
     @Inject(CATALOG_CONFIG)
     private readonly config: Pick<CatalogConfig, 'KAFKA_BROKERS' | 'PROJECTOR_ENABLED'>,
   ) {
@@ -65,9 +67,10 @@ export class StockProjector implements OnApplicationBootstrap, OnApplicationShut
       this.logger.error('dropping unreadable inventory event');
       return;
     }
-    await runWithCorrelation(
+    const changed = await runWithCorrelation(
       { correlationId: event.correlationId, causationId: event.eventId },
       () => this.projection.apply(event),
     );
+    if (changed) await this.cache.invalidate(event.payload.storeId);
   }
 }

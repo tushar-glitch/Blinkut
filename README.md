@@ -132,6 +132,8 @@ The catalog service consumes `inventory.events.v1` (group `catalog-stock-project
 
 Reads never call inventory, so the catalog keeps answering when inventory is slow or down.
 
+Responses are cached in Redis per store for `CATALOG_CACHE_TTL_MS` (default 2000). The projector deletes a store's entry after every change it applies, so a hit reflects the latest projected state; the TTL only bounds the rare read that loads just before a change and writes back after the delete. Concurrent misses for one store share a single query. Redis is optional at runtime: commands time out after 100 ms and fail fast while it is away, and reads fall back to Postgres. Responses also carry `Cache-Control: public, max-age=1` so a gateway can absorb bursts.
+
 ### `GET /api/stores/:storeId/products`
 
 `{"store_id", "products": [{"product_id", "available", "in_stock", "updated_at"}]}`, ordered by `product_id`; a store with no stock yet returns an empty list.
