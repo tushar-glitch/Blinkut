@@ -205,6 +205,10 @@ The order, to its owner only (404 otherwise).
 
 Stands in for a real gateway so the saga meets real-world failure modes. `POST /v1/payments` (`x-internal-token`, idempotent per `order_id`) returns a `PENDING` payment that settles after `SETTLE_DELAY_MIN_MS`..`SETTLE_DELAY_MAX_MS`, failing with probability `PAYMENT_FAILURE_RATE`. The outcome is sent to `WEBHOOK_URL` as `payment.succeeded` / `payment.failed`, signed with `WEBHOOK_SECRET` (`X-Signature: t=..,v1=..`) and retried with backoff on any non-2xx. With probability `WEBHOOK_DROP_RATE` the webhook is never sent (the payment still settles, so the merchant must ask `GET /v1/payments/:id`), and with `WEBHOOK_DUPLICATE_RATE` it is sent twice with the same event id. `POST /v1/payments/:id/refund` refunds a settled payment and reports `payment.refunded`. State is in memory.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test and the k6 load test against it, and keeps the load-test summary as an artifact.
+
 ## Load test
 
 `loadtest/flash-sale.js` (k6) runs the flash sale against a deployment through its public API: it seeds one hot product at one store (`STOCK`, default 500) for `USERS` buyers (default 1000), fires `RATE` reserve requests per second (default 1000) for `DURATION` (default 30s), and checks out every reservation won.

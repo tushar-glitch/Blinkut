@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      # Testcontainers starts Postgres, Redpanda and Redis on the runner's Docker.
+      - run: pnpm test
+
+  # The whole system in containers, driven only through its public API.
+  system:
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: docker compose --profile app up -d --build --wait
+      - run: node scripts/smoke.mjs
+      - name: Load test (k6)
+        run: |
+          mkdir -p loadtest/results
+          docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadtest \
+            -e BASE_URL=http://caddy -e RATE=300 -e DURATION=30s -e STOCK=500 -e P95_MS=1000 \
+            grafana/k6:2.4.0 run flash-sale.js
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: load-test-summary
+          path: loadtest/results/summary.json
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose --profile app logs --tail 200
