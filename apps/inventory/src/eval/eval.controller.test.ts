@@ -4,10 +4,8 @@ import { createLogger, verifyAccessToken } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
-import { inventoryConfigSchema } from '../config.js';
+import { TEST_JWT_SECRET as JWT_SECRET, testConfig } from '../testing/config.js';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
-
-const JWT_SECRET = 'eval-test-secret-that-is-long-enough';
 
 describe('POST /api/eval/setup', () => {
   let testDb: TestDatabase;
@@ -15,11 +13,7 @@ describe('POST /api/eval/setup', () => {
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    const config = inventoryConfigSchema.parse({
-      DATABASE_URL: 'postgres://unused/x',
-      JWT_SECRET,
-      EVAL_ENABLED: 'true',
-    });
+    const config = testConfig({ EVAL_ENABLED: 'true' });
     app = await createApp(createLogger('inventory', { level: 'silent' }), {
       config,
       db: testDb.db,

@@ -6,6 +6,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
+import { Poller } from '../infrastructure/poller.js';
 import { ReservationService } from './reservation.service.js';
 
 const BATCH_SIZE = 100;
@@ -13,24 +14,21 @@ const BATCH_SIZE = 100;
 @Injectable()
 export class ReservationSweeper implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(ReservationSweeper.name);
-  private timer: NodeJS.Timeout | undefined;
-  private running: Promise<void> | undefined;
-  private stopped = false;
+  private readonly poller: Poller;
 
   constructor(
     private readonly reservations: ReservationService,
-    @Inject(INVENTORY_CONFIG)
-    private readonly config: Pick<InventoryConfig, 'RESERVATION_SWEEP_INTERVAL_MS'>,
-  ) {}
-
-  onApplicationBootstrap(): void {
-    if (this.config.RESERVATION_SWEEP_INTERVAL_MS > 0) this.schedule();
+    @Inject(INVENTORY_CONFIG) config: Pick<InventoryConfig, 'RESERVATION_SWEEP_INTERVAL_MS'>,
+  ) {
+    this.poller = new Poller(config.RESERVATION_SWEEP_INTERVAL_MS, () => this.sweep(), this.logger);
   }
 
-  async onApplicationShutdown(): Promise<void> {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    await this.running;
+  onApplicationBootstrap(): void {
+    this.poller.start();
+  }
+
+  onApplicationShutdown(): Promise<void> {
+    return this.poller.stop();
   }
 
   async sweep(): Promise<number> {
@@ -39,21 +37,8 @@ export class ReservationSweeper implements OnApplicationBootstrap, OnApplication
     do {
       released = await this.reservations.expireDue(BATCH_SIZE);
       total += released;
-    } while (released === BATCH_SIZE && !this.stopped);
+    } while (released === BATCH_SIZE && !this.poller.stopping);
     if (total > 0) this.logger.log(`released ${String(total)} expired reservations`);
     return total;
-  }
-
-  private schedule(): void {
-    this.timer = setTimeout(() => {
-      this.running = this.sweep()
-        .then(() => undefined)
-        .catch((error: unknown) => {
-          this.logger.error(error);
-        })
-        .finally(() => {
-          if (!this.stopped) this.schedule();
-        });
-    }, this.config.RESERVATION_SWEEP_INTERVAL_MS);
   }
 }

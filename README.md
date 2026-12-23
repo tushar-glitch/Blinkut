@@ -79,13 +79,19 @@ Migrations are forward-only SQL, registered explicitly and run with `pnpm --filt
 
 ### Reserving stock
 
-A reservation is one transaction:
+A reservation is a single SQL statement (three CTEs), so the hot stock row is locked for one round trip:
 
 1. `UPDATE stock_items SET available = available - qty, reserved = reserved + qty, version = version + 1 WHERE ... AND available >= qty`. Concurrent buyers queue on the row lock and Postgres re-checks the condition against the committed row, so the last unit can only be taken once.
 2. Insert the reservation (`ACTIVE`, expiring after `RESERVATION_TTL_SECONDS`, default 300, computed from the database clock).
 3. Insert `inventory.reservation-created` into the outbox, carrying the new stock level and version.
 
 Either all three happen or none do, so there is no state change without its event and no event without its state change.
+
+When a product runs out, each instance remembers its level for one second and answers further requests that exceed it with `SOLD_OUT` without touching the database. Releases on the same instance clear the entry immediately; another instance's release is seen within that second.
+
+### Publishing events
+
+An outbox relay polls unpublished rows every `OUTBOX_RELAY_INTERVAL_MS` (default 100, 0 disables), in `position` order, and publishes them to Redpanda keyed by `storeId:productId` with an idempotent producer (`acks=all`). Rows are marked published only after the broker acknowledges them. Delivery is therefore at least once: a crash in between republishes the batch, and consumers drop duplicates by event id and aggregate version. A transaction-scoped advisory lock lets only one relay publish at a time, which keeps per-key order with any number of instances. The topic is created on start with 12 partitions.
 
 ### Reservation lifecycle
 

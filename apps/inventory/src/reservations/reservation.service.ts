@@ -1,4 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
+import { INVENTORY_EVENTS_TOPIC, inventoryAggregateId } from '@blinkut/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
@@ -6,6 +7,7 @@ import { DATABASE, type InventoryDb } from '../database/database.js';
 import type { InventoryDatabase, ReleaseReason } from '../database/schema.js';
 import { inventoryEvent } from '../events/inventory-event.js';
 import { appendToOutbox } from '../events/outbox.js';
+import { StockGate } from './stock-gate.js';
 
 export interface ReserveCommand {
   storeId: string;
@@ -39,6 +41,11 @@ export type HoldResult =
 // also what a redelivered message sees, so callers can acknowledge either way.
 export type TransitionResult = 'APPLIED' | 'SKIPPED';
 
+interface ReserveRow {
+  expires_at: Date | null;
+  current_available: number | null;
+}
+
 interface ReservationRef {
   id: string;
   store_id: string;
@@ -52,73 +59,63 @@ export class ReservationService {
     @Inject(DATABASE) private readonly db: InventoryDb,
     @Inject(INVENTORY_CONFIG)
     private readonly config: Pick<InventoryConfig, 'RESERVATION_TTL_SECONDS'>,
+    private readonly gate: StockGate,
   ) {}
 
-  reserve(command: ReserveCommand): Promise<ReserveResult> {
+  async reserve(command: ReserveCommand): Promise<ReserveResult> {
     const { storeId, productId, userId, quantity } = command;
+    const key = inventoryAggregateId(storeId, productId);
+    if (!this.gate.admits(key, quantity)) return { outcome: 'SOLD_OUT' };
 
-    return this.db.transaction().execute(async (trx): Promise<ReserveResult> => {
-      // The conditional decrement is the oversell guard: concurrent writers queue on the row
-      // lock and Postgres re-checks `available >= quantity` against the committed row.
-      const stock = await trx
-        .updateTable('stock_items')
-        .set((eb) => ({
-          available: eb('available', '-', quantity),
-          reserved: eb('reserved', '+', quantity),
-          version: eb('version', '+', 1),
-          updated_at: sql<Date>`now()`,
-        }))
-        .where('store_id', '=', storeId)
-        .where('product_id', '=', productId)
-        .where('available', '>=', quantity)
-        .returning(['available', 'reserved', 'version'])
-        .executeTakeFirst();
-
-      if (!stock) {
-        const exists = await trx
-          .selectFrom('stock_items')
-          .select('version')
-          .where('store_id', '=', storeId)
-          .where('product_id', '=', productId)
-          .executeTakeFirst();
-        return { outcome: exists ? 'SOLD_OUT' : 'NOT_FOUND' };
-      }
-
-      const reservation = await trx
-        .insertInto('reservations')
-        .values({
-          id: randomUUIDv7(),
-          store_id: storeId,
-          product_id: productId,
-          user_id: userId,
-          quantity,
-          status: 'ACTIVE',
-          order_id: null,
-          release_reason: null,
-          expires_at: sql<Date>`now() + make_interval(secs => ${this.config.RESERVATION_TTL_SECONDS})`,
-        })
-        .returning(['id', 'expires_at'])
-        .executeTakeFirstOrThrow();
-
-      await appendToOutbox(
-        trx,
-        inventoryEvent('inventory.reservation-created', stock.version, {
-          storeId,
-          productId,
-          stock: { available: stock.available, reserved: stock.reserved },
-          reservationId: reservation.id,
-          userId,
-          quantity,
-          expiresAt: reservation.expires_at.toISOString(),
-        }),
-      );
-
-      return {
-        outcome: 'RESERVED',
-        reservationId: reservation.id,
-        expiresAt: reservation.expires_at,
-      };
+    const reservationId = randomUUIDv7();
+    // Version, stock and expiry come from the database; the statement overwrites these placeholders.
+    const event = inventoryEvent('inventory.reservation-created', 1, {
+      storeId,
+      productId,
+      stock: { available: 0, reserved: 0 },
+      reservationId,
+      userId,
+      quantity,
+      expiresAt: new Date(0).toISOString(),
     });
+
+    // One statement, so the row lock is held for a single round trip. The conditional decrement
+    // is the oversell guard: concurrent writers queue on the row lock and Postgres re-checks
+    // `available >= quantity` against the committed row. The inserts only run if it matched.
+    const { rows } = await sql<ReserveRow>`
+      WITH stock AS (
+        UPDATE inventory.stock_items
+        SET available = available - ${quantity}, reserved = reserved + ${quantity},
+            version = version + 1, updated_at = now()
+        WHERE store_id = ${storeId} AND product_id = ${productId} AND available >= ${quantity}
+        RETURNING available, reserved, version
+      ), reservation AS (
+        INSERT INTO inventory.reservations (id, store_id, product_id, user_id, quantity, status, expires_at)
+        SELECT ${reservationId}, ${storeId}, ${productId}, ${userId}, ${quantity}, 'ACTIVE',
+               now() + make_interval(secs => ${this.config.RESERVATION_TTL_SECONDS})
+        FROM stock
+        RETURNING expires_at
+      ), outbox AS (
+        INSERT INTO inventory.outbox (event_id, topic, message_key, aggregate_version, event_type, envelope)
+        SELECT ${event.eventId}, ${INVENTORY_EVENTS_TOPIC}, ${key}, stock.version, ${event.eventType},
+               ${JSON.stringify(event)}::jsonb
+                 || jsonb_build_object('aggregateVersion', stock.version)
+                 || jsonb_build_object('payload', ${JSON.stringify(event.payload)}::jsonb || jsonb_build_object(
+                      'stock', jsonb_build_object('available', stock.available, 'reserved', stock.reserved),
+                      'expiresAt', to_char(reservation.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+        FROM stock, reservation
+      )
+      SELECT reservation.expires_at,
+             (SELECT available FROM inventory.stock_items
+              WHERE store_id = ${storeId} AND product_id = ${productId}) AS current_available
+      FROM (SELECT) AS one LEFT JOIN reservation ON true
+    `.execute(this.db);
+
+    const row = rows[0];
+    if (row?.expires_at) return { outcome: 'RESERVED', reservationId, expiresAt: row.expires_at };
+    if (row?.current_available == null) return { outcome: 'NOT_FOUND' };
+    this.gate.remember(key, row.current_available);
+    return { outcome: 'SOLD_OUT' };
   }
 
   // Moves the reservation out of the sweeper's reach while payment runs. Re-holding for the same
@@ -183,12 +180,12 @@ export class ReservationService {
     });
   }
 
-  release(
+  async release(
     reservationId: string,
     orderId: string,
     reason: Extract<ReleaseReason, 'PAYMENT_FAILED' | 'PAYMENT_TIMEOUT'>,
   ): Promise<TransitionResult> {
-    return this.db.transaction().execute(async (trx) => {
+    const released = await this.db.transaction().execute(async (trx) => {
       const reservation = await trx
         .updateTable('reservations')
         .set({ status: 'RELEASED', release_reason: reason, updated_at: sql<Date>`now()` })
@@ -197,17 +194,18 @@ export class ReservationService {
         .where('order_id', '=', orderId)
         .returning(['id', 'store_id', 'product_id', 'quantity'])
         .executeTakeFirst();
-      if (!reservation) return 'SKIPPED';
-
-      await this.returnToStock(trx, reservation, reason);
-      return 'APPLIED';
+      if (reservation) await this.returnToStock(trx, reservation, reason);
+      return reservation;
     });
+    if (!released) return 'SKIPPED';
+    this.forgetStock([released]);
+    return 'APPLIED';
   }
 
   // SKIP LOCKED lets several instances sweep at once without blocking on each other's rows or on
   // a reservation that checkout is holding right now.
-  expireDue(limit: number): Promise<number> {
-    return this.db.transaction().execute(async (trx) => {
+  async expireDue(limit: number): Promise<number> {
+    const expired = await this.db.transaction().execute(async (trx) => {
       const expired = await trx
         .updateTable('reservations')
         .set({ status: 'RELEASED', release_reason: 'EXPIRED', updated_at: sql<Date>`now()` })
@@ -232,8 +230,15 @@ export class ReservationService {
       );
       // ponytail: one stock update per reservation; aggregate per product if hot-row lock time shows up.
       for (const reservation of expired) await this.returnToStock(trx, reservation, 'EXPIRED');
-      return expired.length;
+      return expired;
     });
+    this.forgetStock(expired);
+    return expired.length;
+  }
+
+  // After commit, so a concurrent reserve cannot re-learn the pre-release level.
+  private forgetStock(reservations: ReservationRef[]): void {
+    for (const r of reservations) this.gate.forget(inventoryAggregateId(r.store_id, r.product_id));
   }
 
   private async returnToStock(

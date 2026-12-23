@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from 'node:crypto';
-import type { EvalSetupResponse } from '@blinkut/contracts';
+import { inventoryAggregateId, type EvalSetupResponse } from '@blinkut/contracts';
 import { issueAccessToken } from '@blinkut/platform';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
@@ -7,6 +7,7 @@ import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { DATABASE, type InventoryDb } from '../database/database.js';
 import { inventoryEvent } from '../events/inventory-event.js';
 import { appendToOutbox } from '../events/outbox.js';
+import { StockGate } from '../reservations/stock-gate.js';
 
 const EVAL_UNIT_PRICE_MINOR = 49_900;
 
@@ -23,10 +24,12 @@ export class EvalSetupService {
     @Inject(DATABASE) private readonly db: InventoryDb,
     @Inject(INVENTORY_CONFIG)
     private readonly config: Pick<InventoryConfig, 'JWT_SECRET' | 'ACCESS_TOKEN_TTL_SECONDS'>,
+    private readonly gate: StockGate,
   ) {}
 
   async setup(command: EvalSetupCommand): Promise<EvalSetupResponse['users']> {
     await this.resetStock(command);
+    this.gate.forget(inventoryAggregateId(command.storeId, command.productId));
     return Promise.all(
       Array.from({ length: command.users }, async () => {
         const id = randomUUIDv7();

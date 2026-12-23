@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
 import { ReservationSweeper } from './reservation-sweeper.js';
+import { StockGate } from './stock-gate.js';
 import { ReservationService } from './reservation.service.js';
 
 describe('reservation lifecycle', () => {
@@ -12,7 +13,7 @@ describe('reservation lifecycle', () => {
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 });
+    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 }, new StockGate());
   }, 180_000);
 
   afterAll(async () => {

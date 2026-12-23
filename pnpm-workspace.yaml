@@ -4,9 +4,11 @@ packages:
 
 engineStrict: true
 
-# Build scripts are opt-in. These come from Testcontainers' Docker client: optional native SSH
-# speed-ups and a version-check postinstall. Nothing we run needs them.
+# Build scripts are opt-in. The Kafka client downloads its prebuilt librdkafka binding. The rest
+# come from Testcontainers' Docker client: optional native SSH speed-ups and a version-check
+# postinstall that nothing we run needs.
 allowBuilds:
+  '@confluentinc/kafka-javascript': true
   cpu-features: false
   protobufjs: false
   ssh2: false

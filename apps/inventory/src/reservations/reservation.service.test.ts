@@ -3,6 +3,7 @@ import { inventoryEventSchema } from '@blinkut/contracts';
 import { runWithCorrelation } from '@blinkut/platform';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
+import { StockGate } from './stock-gate.js';
 import { ReservationService, type ReserveResult } from './reservation.service.js';
 
 describe('ReservationService.reserve', () => {
@@ -11,7 +12,7 @@ describe('ReservationService.reserve', () => {
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 });
+    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 }, new StockGate());
   }, 180_000);
 
   afterAll(async () => {
@@ -76,7 +77,12 @@ describe('ReservationService.reserve', () => {
       eventType: 'inventory.reservation-created',
       correlationId: 'corr-reserve',
       aggregateVersion: 1,
-      payload: { reservationId: reservation.id, quantity: 2, stock: { available: 3, reserved: 2 } },
+      payload: {
+        reservationId: reservation.id,
+        quantity: 2,
+        stock: { available: 3, reserved: 2 },
+        expiresAt: reservation.expires_at.toISOString(),
+      },
     });
   });
 
@@ -88,6 +94,34 @@ describe('ReservationService.reserve', () => {
     expect(result).toEqual({ outcome: 'SOLD_OUT' });
     expect(await stockOf(item.storeId)).toEqual({ available: 5, reserved: 0, version: 0 });
     expect(await outboxOf(item.storeId)).toHaveLength(0);
+  });
+
+  it('answers a sold-out product from the gate until this instance releases stock', async () => {
+    const item = await seedStock(1);
+    await service.reserve({ ...item, userId: 'user-1', quantity: 1 });
+    expect((await service.reserve({ ...item, userId: 'user-2', quantity: 1 })).outcome).toBe(
+      'SOLD_OUT',
+    );
+
+    // Restocked behind the service's back: the gate still answers for up to a second.
+    await testDb.db
+      .updateTable('stock_items')
+      .set({ available: 5 })
+      .where('store_id', '=', item.storeId)
+      .execute();
+    expect((await service.reserve({ ...item, userId: 'user-2', quantity: 1 })).outcome).toBe(
+      'SOLD_OUT',
+    );
+
+    await testDb.db
+      .updateTable('reservations')
+      .set({ expires_at: new Date(0) })
+      .where('store_id', '=', item.storeId)
+      .execute();
+    while ((await service.expireDue(1000)) > 0);
+    expect((await service.reserve({ ...item, userId: 'user-2', quantity: 1 })).outcome).toBe(
+      'RESERVED',
+    );
   });
 
   it('reports NOT_FOUND for an unknown store and product', async () => {

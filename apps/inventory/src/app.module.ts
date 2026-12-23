@@ -4,10 +4,12 @@ import { INVENTORY_CONFIG, type InventoryConfig } from './config.js';
 import { DATABASE, type InventoryDb } from './database/database.js';
 import { EvalSetupService } from './eval/eval-setup.service.js';
 import { EvalController } from './eval/eval.controller.js';
+import { OutboxRelay } from './events/outbox-relay.js';
 import { HealthController } from './health.controller.js';
 import { ProblemFilter } from './http/problem.js';
 import { CartController } from './reservations/cart.controller.js';
 import { ReservationSweeper } from './reservations/reservation-sweeper.js';
+import { StockGate } from './reservations/stock-gate.js';
 import { ReservationService } from './reservations/reservation.service.js';
 
 export interface AppDependencies {
@@ -31,6 +33,8 @@ export class AppModule {
         { provide: APP_FILTER, useClass: ProblemFilter },
         ReservationService,
         ReservationSweeper,
+        StockGate,
+        OutboxRelay,
         ...(config.EVAL_ENABLED ? [EvalSetupService] : []),
       ],
     };

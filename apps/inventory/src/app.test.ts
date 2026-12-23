@@ -2,15 +2,11 @@ import { createLogger } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { inventoryConfigSchema } from './config.js';
 import { createDatabase } from './database/database.js';
+import { testConfig } from './testing/config.js';
 
 // No query runs in these tests; the pool never opens a connection.
-const config = inventoryConfigSchema.parse({
-  DATABASE_URL: 'postgres://unused@127.0.0.1:1/unused',
-  JWT_SECRET: 'x'.repeat(32),
-  RESERVATION_SWEEP_INTERVAL_MS: 0,
-});
+const config = testConfig();
 const db = createDatabase({ url: config.DATABASE_URL, poolMax: 1 });
 
 describe('inventory app', () => {
