@@ -1,4 +1,4 @@
-import type { Currency, OrderFailureReason, OrderStatus } from '@blinkut/contracts';
+import type { Currency, OrderFailureReason, OrderStatus, PaymentStatus } from '@blinkut/contracts';
 import type { OutboxTable } from '@blinkut/service-kit';
 import type { ColumnType, Generated, Selectable } from 'kysely';
 
@@ -17,7 +17,7 @@ export interface OrdersTable {
   status: OrderStatus;
   failure_reason: OrderFailureReason | null;
   payment_id: string | null;
-  refunded: Generated<boolean>;
+  payment_status: PaymentStatus | null;
   version: Generated<number>;
   created_at: Timestamp;
   updated_at: Timestamp;

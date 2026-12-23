@@ -13,6 +13,9 @@ import { CHECKOUT_CONFIG, type CheckoutConfig } from './config.js';
 import { CHECKOUT_SCHEMA, DATABASE, type CheckoutDb } from './database/database.js';
 import { CheckoutService } from './orders/checkout.service.js';
 import { OrdersController } from './orders/orders.controller.js';
+import { PaymentSaga } from './payments/payment-saga.service.js';
+import { PaymentSweeper } from './payments/payment-sweeper.js';
+import { PaymentWebhookController } from './payments/payment-webhook.controller.js';
 
 export interface AppDependencies {
   config: CheckoutConfig;
@@ -24,7 +27,7 @@ export class AppModule {
   static forRoot({ config, db }: AppDependencies): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, OrdersController],
+      controllers: [HealthController, OrdersController, PaymentWebhookController],
       providers: [
         { provide: CHECKOUT_CONFIG, useValue: config },
         { provide: DATABASE, useValue: db },
@@ -33,6 +36,8 @@ export class AppModule {
         InventoryClient,
         PaymentProviderClient,
         CheckoutService,
+        PaymentSaga,
+        PaymentSweeper,
         {
           provide: OutboxRelay,
           useFactory: () =>

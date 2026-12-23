@@ -18,7 +18,8 @@ export async function up(db: Kysely<unknown>): Promise<void> {
       status          text        NOT NULL CHECK (status IN ('PENDING_PAYMENT', 'CONFIRMED', 'FAILED')),
       failure_reason  text        CHECK (failure_reason IN ('PAYMENT_FAILED', 'PAYMENT_TIMEOUT')),
       payment_id      text,
-      refunded        boolean     NOT NULL DEFAULT false,
+      -- Last status the provider reported; drives refunds of payments that land on failed orders.
+      payment_status  text        CHECK (payment_status IN ('PENDING', 'SUCCEEDED', 'FAILED', 'REFUNDED')),
       version         integer     NOT NULL DEFAULT 1 CHECK (version > 0),
       created_at      timestamptz NOT NULL DEFAULT now(),
       updated_at      timestamptz NOT NULL DEFAULT now(),
@@ -28,9 +29,14 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     )
   `.execute(db);
 
-  // The payment-timeout sweeper's queue.
+  // The payment sweeper's two queues: unpaid orders, and failed orders whose payment may need a refund.
   await sql`
     CREATE INDEX orders_pending_idx ON checkout.orders (created_at) WHERE status = 'PENDING_PAYMENT'
+  `.execute(db);
+  await sql`
+    CREATE INDEX orders_refund_idx ON checkout.orders (updated_at)
+    WHERE status = 'FAILED' AND payment_id IS NOT NULL
+      AND (payment_status IS NULL OR payment_status IN ('PENDING', 'SUCCEEDED'))
   `.execute(db);
 
   // Webhook event ids already acted on: providers redeliver, and some deliver twice on purpose.

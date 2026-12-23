@@ -78,6 +78,7 @@ export class CheckoutService {
           status: 'PENDING_PAYMENT',
           failure_reason: null,
           payment_id: null,
+          payment_status: null,
         })
         .onConflict((oc) => oc.doNothing())
         .returningAll()
@@ -107,7 +108,7 @@ export class CheckoutService {
       });
       const updated = await this.db
         .updateTable('orders')
-        .set({ payment_id: payment.id })
+        .set({ payment_id: payment.id, payment_status: payment.status })
         .where('id', '=', order.id)
         .where('payment_id', 'is', null)
         .returningAll()

@@ -162,6 +162,22 @@ Bearer token, `Idempotency-Key` header (1–255 characters, required), body `{"r
 
 A repeat with the same key returns the same order; the same key with another reservation is 409 `IDEMPOTENCY_CONFLICT`. A slow or failing dependency answers 503 `OVERLOADED` with `Retry-After` after `DEPENDENCY_TIMEOUT_MS` (default 2000).
 
+### Payment saga
+
+```
+order.placed ──► payment.succeeded (webhook, or found by asking) ──► CONFIRMED ──► order.confirmed ──► inventory confirms
+     │
+     ├──► payment.failed ──────────────────────────────────────────► FAILED ──► order.failed ──► inventory releases
+     └──► no verdict after PAYMENT_TIMEOUT_SECONDS (provider asked first) ► FAILED (PAYMENT_TIMEOUT)
+
+late payment.succeeded on a FAILED order ──► refund ──► order.payment-refunded   (never confirmed)
+```
+
+- `POST /api/payments/webhook` checks `X-Signature` (HMAC-SHA256 over `"<t>.<raw body>"`, `WEBHOOK_SECRET`, 5-minute tolerance) on the exact bytes received before parsing; bad or stale signatures get 400 `INVALID_SIGNATURE`. Each event id is recorded in the same transaction as its effect, so duplicate deliveries are acknowledged and ignored.
+- Every report, by webhook or by asking the provider, is applied under the order's row lock as a compare-and-set, and a payment status only moves forward, so webhooks, retries and sweepers on any instance agree.
+- A payment sweeper (`PAYMENT_SWEEP_INTERVAL_MS`) fails orders still unpaid after `PAYMENT_TIMEOUT_SECONDS` (default 120), but first asks the provider: a payment whose webhook was lost is confirmed, not failed. It also settles refunds that are owed, retrying until the provider confirms.
+- A payment that succeeds later than `CONFIRM_DEADLINE_SECONDS` (default 600) after the order was placed is refunded instead of confirmed, because inventory's hold (a 900-second lease) may be gone by then.
+
 ### `GET /api/orders/:id`
 
 The order, to its owner only (404 otherwise).

@@ -15,6 +15,8 @@ import { NestPinoLogger } from './nest-logger.js';
 export function createHttpApp(
   module: DynamicModule,
   logger: PinoLogger,
+  // Keeps each request's exact bytes as req.rawBody, for verifying signed webhooks.
+  options: { rawBody?: boolean } = {},
 ): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({
     loggerInstance: logger,
@@ -27,5 +29,8 @@ export function createHttpApp(
   });
 
   Logger.overrideLogger(new NestPinoLogger(logger));
-  return NestFactory.create<NestFastifyApplication>(module, adapter);
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- Nest declares its options as a class but only reads plain fields
+  return NestFactory.create<NestFastifyApplication>(module, adapter, {
+    rawBody: options.rawBody ?? false,
+  });
 }

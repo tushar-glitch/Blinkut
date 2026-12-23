@@ -28,6 +28,7 @@ describe('checkout HTTP API', () => {
         db: testDb.db,
       }),
       createLogger('checkout', { level: 'silent' }),
+      { rawBody: true },
     );
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
