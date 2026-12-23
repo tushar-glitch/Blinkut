@@ -19,6 +19,7 @@ A pnpm workspace:
 | Path                    | Contents                                                                                                                         |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/inventory/`       | Inventory service (NestJS on Fastify): stock per store and product, reservations                                                 |
+| `apps/catalog/`         | Catalog service: per-store stock read model projected from inventory events                                                      |
 | `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
 | `packages/service-kit/` | NestJS pieces every HTTP service shares: bootstrap with correlation, problem+json errors, Zod validation, bearer auth, pollers   |
@@ -62,6 +63,9 @@ pnpm lint
 cp apps/inventory/.env.example apps/inventory/.env
 pnpm --filter @blinkut/inventory migrate
 pnpm --filter @blinkut/inventory start   # http://localhost:3001/health
+cp apps/catalog/.env.example apps/catalog/.env
+pnpm --filter @blinkut/catalog migrate
+pnpm --filter @blinkut/catalog start     # http://localhost:3002/api/stores/<store>/products
 ```
 
 Every request gets an `x-correlation-id` (a safe client-supplied value is kept, anything else is replaced), echoed in the response and stamped on every log line.
@@ -122,9 +126,19 @@ Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
 
 Test hook, registered only when `EVAL_ENABLED=true` (otherwise 404). Body `{"store_id", "product_id", "stock", "users"}` (`users` up to 10,000). It resets the product to exactly `stock` available, cancels its open reservations, emits `inventory.stock-adjusted` (`SEEDED`) and returns `{"users": [{"id", "token"}]}`. Tokens last `ACCESS_TOKEN_TTL_SECONDS` (default 3600).
 
+## Catalog read model
+
+The catalog service consumes `inventory.events.v1` (group `catalog-stock-projector`) into `catalog.store_products`, one row per store-product holding the latest stock snapshot and the inventory version it came from. Because every event carries the full stock level, projecting is an upsert guarded by `version < incoming version`: duplicates and late arrivals change nothing, so offsets can be committed after the write with at-least-once delivery. Events for one store-product share a partition, so partitions are consumed concurrently without reordering a product. Unreadable messages are logged and skipped.
+
+Reads never call inventory, so the catalog keeps answering when inventory is slow or down.
+
+### `GET /api/stores/:storeId/products`
+
+`{"store_id", "products": [{"product_id", "available", "in_stock", "updated_at"}]}`, ordered by `product_id`; a store with no stock yet returns an empty list.
+
 ## Status
 
-Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`, `POST /api/eval/setup`.
+Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`, `POST /api/eval/setup`, outbox relay, catalog read model.
 
 ## Requirements
 

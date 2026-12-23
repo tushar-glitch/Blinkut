@@ -1,0 +1,32 @@
+{
+  "name": "@blinkut/catalog",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Catalog service: read model of stock per store, projected from inventory events and served from cache",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "migrate": "node --env-file-if-exists=.env dist/database/migrate.js"
+  },
+  "dependencies": {
+    "@blinkut/contracts": "workspace:*",
+    "@blinkut/platform": "workspace:*",
+    "@blinkut/service-kit": "workspace:*",
+    "@confluentinc/kafka-javascript": "1.11.1",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-fastify": "12.7.6",
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/redpanda": "12.2.3",
+    "@types/pg": "8.23.1"
+  }
+}

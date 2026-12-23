@@ -1,3 +1,4 @@
+import { commaSeparatedSchema } from '@blinkut/platform';
 import { z } from 'zod';
 
 export const inventoryConfigSchema = z.object({
@@ -9,10 +10,7 @@ export const inventoryConfigSchema = z.object({
   // 0 turns the sweeper off.
   RESERVATION_SWEEP_INTERVAL_MS: z.coerce.number().int().nonnegative().default(1000),
   JWT_SECRET: z.string().min(32),
-  KAFKA_BROKERS: z
-    .string()
-    .default('localhost:19092')
-    .transform((value) => value.split(',').map((broker) => broker.trim())),
+  KAFKA_BROKERS: commaSeparatedSchema.default(['localhost:19092']),
   // 0 turns the relay off.
   OUTBOX_RELAY_INTERVAL_MS: z.coerce.number().int().nonnegative().default(100),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(3600),

@@ -1,4 +1,4 @@
-import { ACCESS_TOKEN_SECRET, ProblemFilter } from '@blinkut/service-kit';
+import { ACCESS_TOKEN_SECRET, HealthController, ProblemFilter } from '@blinkut/service-kit';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { INVENTORY_CONFIG, type InventoryConfig } from './config.js';
@@ -6,7 +6,6 @@ import { DATABASE, type InventoryDb } from './database/database.js';
 import { EvalSetupService } from './eval/eval-setup.service.js';
 import { EvalController } from './eval/eval.controller.js';
 import { OutboxRelay } from './events/outbox-relay.js';
-import { HealthController } from './health.controller.js';
 import { CartController } from './reservations/cart.controller.js';
 import { ReservationSweeper } from './reservations/reservation-sweeper.js';
 import { StockGate } from './reservations/stock-gate.js';

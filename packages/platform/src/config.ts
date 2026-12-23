@@ -10,3 +10,11 @@ export function loadConfig<TSchema extends z.ZodType>(
   }
   return result.data;
 }
+
+// "a, b,c" -> ['a', 'b', 'c'], for list-valued environment variables such as broker addresses.
+export const commaSeparatedSchema = z.string().transform((value) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean),
+);
