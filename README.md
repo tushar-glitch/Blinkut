@@ -20,6 +20,7 @@ A pnpm workspace:
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/inventory/`       | Inventory service (NestJS on Fastify): stock per store and product, reservations                                                 |
 | `apps/catalog/`         | Catalog service: per-store stock read model projected from inventory events                                                      |
+| `apps/checkout/`        | Checkout service: orders and the payment saga across inventory and the payment provider                                          |
 | `apps/payment-mock/`    | Mock payment provider: delayed settlement, signed webhooks that are sometimes lost, repeated or retried                          |
 | `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
@@ -59,7 +60,7 @@ Local infrastructure (Postgres, Redis, Redpanda) runs in Docker; ports are bound
 docker compose up -d
 pnpm install
 pnpm build          # packages must be built before services and tests import them
-pnpm test           # integration tests start Postgres 19 via Testcontainers: Docker must be running
+pnpm test           # starts one Postgres 19, Redpanda and Redis via Testcontainers (Docker must be running); each test file gets its own database
 pnpm lint
 cp apps/inventory/.env.example apps/inventory/.env
 pnpm --filter @blinkut/inventory migrate
@@ -67,6 +68,11 @@ pnpm --filter @blinkut/inventory start   # http://localhost:3001/health
 cp apps/catalog/.env.example apps/catalog/.env
 pnpm --filter @blinkut/catalog migrate
 pnpm --filter @blinkut/catalog start     # http://localhost:3002/api/stores/<store>/products
+cp apps/checkout/.env.example apps/checkout/.env
+pnpm --filter @blinkut/checkout migrate
+pnpm --filter @blinkut/checkout start    # http://localhost:3003
+cp apps/payment-mock/.env.example apps/payment-mock/.env
+pnpm --filter @blinkut/payment-mock start  # http://localhost:3004
 ```
 
 Every request gets an `x-correlation-id` (a safe client-supplied value is kept, anything else is replaced), echoed in the response and stamped on every log line.
@@ -142,6 +148,23 @@ Responses are cached in Redis per store for `CATALOG_CACHE_TTL_MS` (default 2000
 ### `GET /api/stores/:storeId/products`
 
 `{"store_id", "products": [{"product_id", "available", "in_stock", "updated_at"}]}`, ordered by `product_id`; a store with no stock yet returns an empty list.
+
+## Checkout
+
+### `POST /api/checkout`
+
+Bearer token, `Idempotency-Key` header (1–255 characters, required), body `{"reservation_id"}`. Returns 201 with the order (`id`, `status`, `failure_reason`, `reservation_id`, `store_id`, `product_id`, `qty`, `amount_minor`, `currency`, timestamps).
+
+1. The order id is derived from (user, key), so every retry names the same order, even after a crash mid-request.
+2. Inventory holds the reservation for that order (synchronous, idempotent). If it cannot: 409 `RESERVATION_UNAVAILABLE`, and nothing is recorded.
+3. The order (`PENDING_PAYMENT`, amount = unit price × qty) and its `order.placed` event are written in one transaction.
+4. The provider is asked for payment (idempotent per order). If it is unreachable the order is still returned; a retry, or the payment sweeper, asks again.
+
+A repeat with the same key returns the same order; the same key with another reservation is 409 `IDEMPOTENCY_CONFLICT`. A slow or failing dependency answers 503 `OVERLOADED` with `Retry-After` after `DEPENDENCY_TIMEOUT_MS` (default 2000).
+
+### `GET /api/orders/:id`
+
+The order, to its owner only (404 otherwise).
 
 ## Mock payment provider
 

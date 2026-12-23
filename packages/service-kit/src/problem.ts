@@ -15,6 +15,8 @@ export class ProblemException extends HttpException {
     status: number,
     readonly code: ErrorCode,
     readonly detail?: string,
+    // Sent as Retry-After, for 429 and 503 answers that tell the client to come back.
+    readonly retryAfterSeconds?: number,
   ) {
     super(detail ?? code, status);
   }
@@ -48,11 +50,17 @@ export class ProblemFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const problem = toProblem(exception);
-    if (problem.status >= 500) this.logger.error(exception);
+    // Deliberate 5xx answers (shedding, an unavailable dependency) are not bugs; anything else is.
+    if (problem.status >= 500 && !(exception instanceof ProblemException)) {
+      this.logger.error(exception);
+    }
 
     const { httpAdapter } = this.adapterHost;
     const response: unknown = host.switchToHttp().getResponse();
     httpAdapter.setHeader(response, 'content-type', PROBLEM_CONTENT_TYPE);
+    if (exception instanceof ProblemException && exception.retryAfterSeconds !== undefined) {
+      httpAdapter.setHeader(response, 'retry-after', String(exception.retryAfterSeconds));
+    }
     httpAdapter.reply(response, problem, problem.status);
   }
 }

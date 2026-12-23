@@ -1,12 +1,24 @@
 import type { KafkaJS } from '@confluentinc/kafka-javascript';
 import { Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { sql, type Kysely } from 'kysely';
+import { sql, type ColumnType, type Kysely } from 'kysely';
 import { createKafka } from './kafka.js';
 import { Poller } from './poller.js';
 
 const BATCH_SIZE = 500;
 // Partitions bound consumer parallelism; changing the count later remaps keys, so start generous.
 const TOPIC_PARTITIONS = 12;
+
+export interface OutboxTable {
+  position: ColumnType<string, never, never>;
+  event_id: string;
+  topic: string;
+  message_key: string;
+  aggregate_version: number;
+  event_type: string;
+  envelope: ColumnType<unknown, string, never>;
+  created_at: ColumnType<Date, never, never>;
+  published_at: ColumnType<Date | null, null | undefined, Date | null>;
+}
 
 // Writers of one aggregate serialise on that aggregate's row lock, so each later write takes its
 // identity value after the earlier one committed: per-aggregate position order is commit order.

@@ -1,3 +1,4 @@
+import type { OutboxTable } from '@blinkut/service-kit';
 import type { ColumnType, Generated, Insertable, Selectable, Updateable } from 'kysely';
 
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
@@ -27,18 +28,6 @@ export interface ReservationsTable {
   expires_at: Timestamp;
   created_at: Timestamp;
   updated_at: Timestamp;
-}
-
-export interface OutboxTable {
-  position: ColumnType<string, never, never>;
-  event_id: string;
-  topic: string;
-  message_key: string;
-  aggregate_version: number;
-  event_type: string;
-  envelope: ColumnType<unknown, string, never>;
-  created_at: Timestamp;
-  published_at: ColumnType<Date | null, null | undefined, Date | null>;
 }
 
 export interface InventoryDatabase {

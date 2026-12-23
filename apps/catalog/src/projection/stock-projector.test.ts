@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { INVENTORY_EVENTS_TOPIC, storeProductsResponseSchema } from '@blinkut/contracts';
 import { createLogger } from '@blinkut/platform';
 import { createHttpApp } from '@blinkut/service-kit';
+import { testKafkaBrokers } from '@blinkut/service-kit/testing';
 import { KafkaJS } from '@confluentinc/kafka-javascript';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { RedpandaContainer, type StartedRedpandaContainer } from '@testcontainers/redpanda';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
 import { testConfig } from '../testing/config.js';
@@ -33,17 +33,12 @@ function stockEvent(storeId: string, version: number, available: number) {
 describe('StockProjector over Redpanda', () => {
   let testDb: TestDatabase;
   let testRedis: TestRedis;
-  let redpanda: StartedRedpandaContainer;
   let producer: KafkaJS.Producer;
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
-    [testDb, testRedis, redpanda] = await Promise.all([
-      startTestDatabase(),
-      startTestRedis(),
-      new RedpandaContainer('redpandadata/redpanda:v26.3.2').start(),
-    ]);
-    const brokers = redpanda.getBootstrapServers();
+    [testDb, testRedis] = await Promise.all([startTestDatabase(), startTestRedis()]);
+    const [brokers = ''] = testKafkaBrokers();
     const kafka = new KafkaJS.Kafka({
       kafkaJS: { brokers: [brokers], logLevel: KafkaJS.logLevel.ERROR },
     });
@@ -68,7 +63,7 @@ describe('StockProjector over Redpanda', () => {
   afterAll(async () => {
     await producer.disconnect();
     await app.close();
-    await Promise.all([testDb.stop(), testRedis.stop(), redpanda.stop()]);
+    await Promise.all([testDb.stop(), testRedis.stop()]);
   });
 
   async function availableAt(storeId: string): Promise<number | undefined> {

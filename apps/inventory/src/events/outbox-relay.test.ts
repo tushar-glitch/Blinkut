@@ -5,27 +5,23 @@ import {
   type InventoryEvent,
 } from '@blinkut/contracts';
 import { KafkaJS } from '@confluentinc/kafka-javascript';
-import { RedpandaContainer, type StartedRedpandaContainer } from '@testcontainers/redpanda';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InventoryDatabase } from '../database/schema.js';
 import { ReservationService } from '../reservations/reservation.service.js';
 import { StockGate } from '../reservations/stock-gate.js';
 import { OutboxRelay } from '@blinkut/service-kit';
+import { testKafkaBrokers } from '@blinkut/service-kit/testing';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
 
 describe('OutboxRelay', () => {
   let testDb: TestDatabase;
-  let redpanda: StartedRedpandaContainer;
   let brokers: string[];
   let reservations: ReservationService;
   const relays: OutboxRelay<InventoryDatabase>[] = [];
 
   beforeAll(async () => {
-    [testDb, redpanda] = await Promise.all([
-      startTestDatabase(),
-      new RedpandaContainer('redpandadata/redpanda:v26.3.2').start(),
-    ]);
-    brokers = [redpanda.getBootstrapServers()];
+    testDb = await startTestDatabase();
+    brokers = testKafkaBrokers();
     reservations = new ReservationService(
       testDb.db,
       { RESERVATION_TTL_SECONDS: 300, RESERVATION_HOLD_SECONDS: 900 },
@@ -35,7 +31,7 @@ describe('OutboxRelay', () => {
 
   afterAll(async () => {
     await Promise.all(relays.map((relay) => relay.disconnect()));
-    await Promise.all([testDb.stop(), redpanda.stop()]);
+    await testDb.stop();
   });
 
   async function newRelay(): Promise<OutboxRelay<InventoryDatabase>> {
@@ -69,7 +65,11 @@ describe('OutboxRelay', () => {
     return storeId;
   }
 
-  async function consumeAll(expected: number): Promise<{ key: string; event: InventoryEvent }[]> {
+  // The broker is shared by the whole test run, so only messages for these keys count.
+  async function consumeAll(
+    keys: Set<string>,
+    expected: number,
+  ): Promise<{ key: string; event: InventoryEvent }[]> {
     const kafka = new KafkaJS.Kafka({ kafkaJS: { brokers, logLevel: KafkaJS.logLevel.ERROR } });
     const consumer = kafka.consumer({ kafkaJS: { groupId: randomUUID(), fromBeginning: true } });
     const received: { key: string; event: InventoryEvent }[] = [];
@@ -78,8 +78,10 @@ describe('OutboxRelay', () => {
     const done = new Promise<void>((resolve) => {
       void consumer.run({
         eachMessage: ({ message }) => {
+          const key = message.key?.toString() ?? '';
+          if (!keys.has(key)) return Promise.resolve();
           received.push({
-            key: message.key?.toString() ?? '',
+            key,
             event: inventoryEventSchema.parse(JSON.parse(message.value?.toString() ?? '')),
           });
           if (received.length >= expected) resolve();
@@ -106,7 +108,7 @@ describe('OutboxRelay', () => {
       .execute();
     expect(unpublished).toHaveLength(0);
 
-    const messages = await consumeAll(8);
+    const messages = await consumeAll(new Set(stores.map((s) => `${s}:product-1`)), 8);
     expect(messages).toHaveLength(8);
     for (const [storeId, count] of [
       [stores[0], 5],
