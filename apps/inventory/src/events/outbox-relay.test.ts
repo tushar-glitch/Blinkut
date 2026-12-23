@@ -28,7 +28,7 @@ describe('OutboxRelay', () => {
     brokers = [redpanda.getBootstrapServers()];
     reservations = new ReservationService(
       testDb.db,
-      { RESERVATION_TTL_SECONDS: 300 },
+      { RESERVATION_TTL_SECONDS: 300, RESERVATION_HOLD_SECONDS: 900 },
       new StockGate(),
     );
   }, 240_000);

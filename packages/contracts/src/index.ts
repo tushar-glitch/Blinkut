@@ -4,6 +4,7 @@ export * from './events/inventory.js';
 export * from './events/order.js';
 export * from './http/problem.js';
 export * from './http/eval.js';
+export * from './http/internal.js';
 export * from './http/cart.js';
 export * from './http/catalog.js';
 export * from './http/checkout.js';

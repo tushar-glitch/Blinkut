@@ -4,7 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { DATABASE, type InventoryDb } from '../database/database.js';
-import type { InventoryDatabase, ReleaseReason } from '../database/schema.js';
+import type { InventoryDatabase, ReleaseReason, ReservationStatus } from '../database/schema.js';
 import { inventoryEvent } from '../events/inventory-event.js';
 import { appendToOutbox } from '../events/outbox.js';
 import { StockGate } from './stock-gate.js';
@@ -58,7 +58,10 @@ export class ReservationService {
   constructor(
     @Inject(DATABASE) private readonly db: InventoryDb,
     @Inject(INVENTORY_CONFIG)
-    private readonly config: Pick<InventoryConfig, 'RESERVATION_TTL_SECONDS'>,
+    private readonly config: Pick<
+      InventoryConfig,
+      'RESERVATION_TTL_SECONDS' | 'RESERVATION_HOLD_SECONDS'
+    >,
     private readonly gate: StockGate,
   ) {}
 
@@ -118,12 +121,18 @@ export class ReservationService {
     return { outcome: 'SOLD_OUT' };
   }
 
-  // Moves the reservation out of the sweeper's reach while payment runs. Re-holding for the same
-  // order succeeds again, so a retried checkout gets the same answer.
+  // Hands the reservation to an order for the length of payment, as a lease: the sweeper releases a
+  // hold that outlives it, so a checkout that crashed mid-saga cannot strand stock. Checkout's own
+  // payment timeout is far shorter. Re-holding for the same order succeeds again.
   async hold({ reservationId, userId, orderId }: HoldCommand): Promise<HoldResult> {
     const reservation = await this.db
       .updateTable('reservations')
-      .set({ status: 'HELD', order_id: orderId, updated_at: sql<Date>`now()` })
+      .set({
+        status: 'HELD',
+        order_id: orderId,
+        expires_at: sql<Date>`now() + make_interval(secs => ${this.config.RESERVATION_HOLD_SECONDS})`,
+        updated_at: sql<Date>`now()`,
+      })
       .where('id', '=', reservationId)
       .where('user_id', '=', userId)
       .where((eb) =>
@@ -150,6 +159,15 @@ export class ReservationService {
       quantity: reservation.quantity,
       unitPriceMinor: unit_price_minor,
     };
+  }
+
+  async statusOf(reservationId: string): Promise<ReservationStatus | undefined> {
+    const row = await this.db
+      .selectFrom('reservations')
+      .select('status')
+      .where('id', '=', reservationId)
+      .executeTakeFirst();
+    return row?.status;
   }
 
   confirm(reservationId: string, orderId: string): Promise<TransitionResult> {
@@ -202,26 +220,30 @@ export class ReservationService {
     return 'APPLIED';
   }
 
-  // SKIP LOCKED lets several instances sweep at once without blocking on each other's rows or on
+  // Releases unpaid reservations and holds whose lease ran out. SKIP LOCKED lets several instances sweep at once without blocking on each other's rows or on
   // a reservation that checkout is holding right now.
   async expireDue(limit: number): Promise<number> {
     const expired = await this.db.transaction().execute(async (trx) => {
       const expired = await trx
         .updateTable('reservations')
-        .set({ status: 'RELEASED', release_reason: 'EXPIRED', updated_at: sql<Date>`now()` })
-        .where('status', '=', 'ACTIVE')
+        .set({
+          status: 'RELEASED',
+          release_reason: sql<ReleaseReason>`CASE WHEN status = 'HELD' THEN 'PAYMENT_TIMEOUT' ELSE 'EXPIRED' END`,
+          updated_at: sql<Date>`now()`,
+        })
+        .where('status', 'in', ['ACTIVE', 'HELD'])
         .where('id', 'in', (eb) =>
           eb
             .selectFrom('reservations')
             .select('id')
-            .where('status', '=', 'ACTIVE')
+            .where('status', 'in', ['ACTIVE', 'HELD'])
             .where('expires_at', '<=', sql<Date>`now()`)
             .orderBy('expires_at')
             .limit(limit)
             .forUpdate()
             .skipLocked(),
         )
-        .returning(['id', 'store_id', 'product_id', 'quantity'])
+        .returning(['id', 'store_id', 'product_id', 'quantity', 'release_reason'])
         .execute();
 
       // A fixed order for taking stock-row locks keeps two concurrent sweepers from deadlocking.
@@ -229,7 +251,9 @@ export class ReservationService {
         (a, b) => a.store_id.localeCompare(b.store_id) || a.product_id.localeCompare(b.product_id),
       );
       // ponytail: one stock update per reservation; aggregate per product if hot-row lock time shows up.
-      for (const reservation of expired) await this.returnToStock(trx, reservation, 'EXPIRED');
+      for (const reservation of expired) {
+        await this.returnToStock(trx, reservation, reservation.release_reason ?? 'EXPIRED');
+      }
       return expired;
     });
     this.forgetStock(expired);

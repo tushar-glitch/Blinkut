@@ -103,12 +103,16 @@ An outbox relay polls unpublished rows every `OUTBOX_RELAY_INTERVAL_MS` (default
 ```
 ACTIVE --hold(order)--> HELD --confirm--> CONFIRMED
   |                       |
-  +--expired--> RELEASED <+--payment failed / timed out
+  +--expired--> RELEASED <+--payment failed / timed out / lease lapsed
 ```
 
-Every transition is a compare-and-set on the current status, so a retried or duplicated call changes nothing the second time. Confirm takes the units out of `reserved`; a release returns them to `available`. Each writes its event to the outbox in the same transaction. A held reservation is never expired: checkout owns it until it confirms or fails the order.
+Every transition is a compare-and-set on the current status, so a retried or duplicated call changes nothing the second time. Confirm takes the units out of `reserved`; a release returns them to `available`. Each writes its event to the outbox in the same transaction.
 
-A sweeper releases expired reservations every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
+- **Hold** is synchronous: checkout calls `POST /internal/reservations/:id/hold` (`x-internal-token`, body `{"user_id", "order_id"}`) and gets back store, product, quantity and unit price, or 409 `RESERVATION_UNAVAILABLE`. Holding again for the same order succeeds again, so checkout retries are safe.
+- A hold is a **lease** of `RESERVATION_HOLD_SECONDS` (default 900). Checkout fails unpaid orders far sooner, so the lease only matters if checkout crashed mid-saga: then the sweeper takes the units back (`PAYMENT_TIMEOUT`) instead of stranding them.
+- **Confirm and release** arrive as events: inventory consumes `checkout.orders.v1` (group `inventory-order-saga`); `order.confirmed` confirms, `order.failed` releases. Both are compare-and-set, so redelivery is harmless. A confirm for a reservation that was already released is logged as an error for reconciliation.
+
+A sweeper releases expired reservations and lapsed holds every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
 
 ### `POST /api/cart/reserve`
 

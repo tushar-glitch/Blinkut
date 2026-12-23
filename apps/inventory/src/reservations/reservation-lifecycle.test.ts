@@ -13,7 +13,11 @@ describe('reservation lifecycle', () => {
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 }, new StockGate());
+    service = new ReservationService(
+      testDb.db,
+      { RESERVATION_TTL_SECONDS: 300, RESERVATION_HOLD_SECONDS: 900 },
+      new StockGate(),
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -87,6 +91,15 @@ describe('reservation lifecycle', () => {
       expect(result).toEqual({ outcome: 'HELD', ...item, quantity: 2, unitPriceMinor: 49_900 });
       expect((await statusOf(reservationId)).status).toBe('HELD');
       expect(await service.hold({ reservationId, userId: 'user-1', orderId })).toEqual(result);
+
+      const { expires_at, created_at } = await testDb.db
+        .selectFrom('reservations')
+        .select(['expires_at', 'created_at'])
+        .where('id', '=', reservationId)
+        .executeTakeFirstOrThrow();
+      const leaseSeconds = (expires_at.getTime() - created_at.getTime()) / 1000;
+      expect(leaseSeconds).toBeGreaterThan(890);
+      expect(leaseSeconds).toBeLessThan(910);
     });
 
     it('refuses another user, another order and an expired reservation', async () => {
@@ -180,24 +193,26 @@ describe('reservation lifecycle', () => {
       while ((await service.expireDue(1000)) > 0);
     });
 
-    it('releases only active reservations past their expiry', async () => {
+    it('releases reservations and holds past their expiry, and nothing else', async () => {
       const item = await seedStock(10);
       const due = await reserve(item, 2);
       const fresh = await reserve(item, 3);
-      const held = await reserve(item, 1);
-      await service.hold({ reservationId: held, userId: 'user-1', orderId: randomUUID() });
-      await expire(due, held);
+      const heldLapsed = await reserve(item, 1);
+      const heldLive = await reserve(item, 1);
+      await service.hold({ reservationId: heldLapsed, userId: 'user-1', orderId: randomUUID() });
+      await service.hold({ reservationId: heldLive, userId: 'user-1', orderId: randomUUID() });
+      await expire(due, heldLapsed);
 
-      expect(await service.expireDue(100)).toBe(1);
+      expect(await service.expireDue(100)).toBe(2);
 
       expect(await statusOf(due)).toEqual({ status: 'RELEASED', release_reason: 'EXPIRED' });
-      expect((await statusOf(fresh)).status).toBe('ACTIVE');
-      expect((await statusOf(held)).status).toBe('HELD');
-      expect(await stockOf(item)).toEqual({ available: 6, reserved: 4 });
-      expect(await lastEvent(item)).toMatchObject({
-        eventType: 'inventory.reservation-released',
-        payload: { reservationId: due, reason: 'EXPIRED', stock: { available: 6, reserved: 4 } },
+      expect(await statusOf(heldLapsed)).toEqual({
+        status: 'RELEASED',
+        release_reason: 'PAYMENT_TIMEOUT',
       });
+      expect((await statusOf(fresh)).status).toBe('ACTIVE');
+      expect((await statusOf(heldLive)).status).toBe('HELD');
+      expect(await stockOf(item)).toEqual({ available: 6, reserved: 4 });
     });
 
     it('lets concurrent sweepers share the work without double-releasing', async () => {

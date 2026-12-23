@@ -1,7 +1,9 @@
-import { INVENTORY_EVENTS_TOPIC } from '@blinkut/contracts';
+import { INVENTORY_EVENTS_TOPIC, ORDER_EVENTS_TOPIC } from '@blinkut/contracts';
 import {
   ACCESS_TOKEN_SECRET,
+  EventConsumer,
   HealthController,
+  INTERNAL_API_TOKEN,
   OutboxRelay,
   ProblemFilter,
 } from '@blinkut/service-kit';
@@ -14,6 +16,8 @@ import { EvalController } from './eval/eval.controller.js';
 import { CartController } from './reservations/cart.controller.js';
 import { ReservationSweeper } from './reservations/reservation-sweeper.js';
 import { StockGate } from './reservations/stock-gate.js';
+import { InternalReservationsController } from './reservations/internal-reservations.controller.js';
+import { ORDER_SAGA_GROUP_ID, OrderSagaHandler } from './reservations/order-saga.handler.js';
 import { ReservationService } from './reservations/reservation.service.js';
 
 export interface AppDependencies {
@@ -29,16 +33,31 @@ export class AppModule {
       controllers: [
         HealthController,
         CartController,
+        InternalReservationsController,
         ...(config.EVAL_ENABLED ? [EvalController] : []),
       ],
       providers: [
         { provide: INVENTORY_CONFIG, useValue: config },
         { provide: ACCESS_TOKEN_SECRET, useValue: config.JWT_SECRET },
+        { provide: INTERNAL_API_TOKEN, useValue: config.INTERNAL_API_TOKEN },
         { provide: DATABASE, useValue: db },
         { provide: APP_FILTER, useClass: ProblemFilter },
         ReservationService,
         ReservationSweeper,
         StockGate,
+        OrderSagaHandler,
+        {
+          provide: EventConsumer,
+          inject: [OrderSagaHandler],
+          useFactory: (saga: OrderSagaHandler) =>
+            new EventConsumer({
+              brokers: config.KAFKA_BROKERS,
+              groupId: ORDER_SAGA_GROUP_ID,
+              topic: ORDER_EVENTS_TOPIC,
+              enabled: config.ORDER_CONSUMER_ENABLED,
+              handle: (value) => saga.handle(value),
+            }),
+        },
         {
           provide: OutboxRelay,
           useFactory: () =>

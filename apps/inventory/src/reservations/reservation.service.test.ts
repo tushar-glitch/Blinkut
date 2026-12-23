@@ -12,7 +12,11 @@ describe('ReservationService.reserve', () => {
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    service = new ReservationService(testDb.db, { RESERVATION_TTL_SECONDS: 300 }, new StockGate());
+    service = new ReservationService(
+      testDb.db,
+      { RESERVATION_TTL_SECONDS: 300, RESERVATION_HOLD_SECONDS: 900 },
+      new StockGate(),
+    );
   }, 180_000);
 
   afterAll(async () => {
