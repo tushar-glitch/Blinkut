@@ -1,5 +1,6 @@
 import { createLogger } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { startTestRedis, type TestRedis } from '@blinkut/service-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { createDatabase } from './database/database.js';
@@ -13,7 +14,10 @@ describe('inventory app', () => {
   const lines: Record<string, unknown>[] = [];
   let app: NestFastifyApplication;
 
+  let testRedis: TestRedis;
+
   beforeAll(async () => {
+    testRedis = await startTestRedis();
     const logger = createLogger('inventory', {
       destination: {
         write: (line: string) => {
@@ -21,13 +25,14 @@ describe('inventory app', () => {
         },
       },
     });
-    app = await createApp(logger, { config, db });
+    app = await createApp(logger, { config, db, redis: testRedis.redis });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
 
   afterAll(async () => {
     await app.close();
+    await testRedis.stop();
     await db.destroy();
   });
 

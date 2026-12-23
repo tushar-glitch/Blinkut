@@ -1,7 +1,6 @@
 import { createLogger, loadConfig } from '@blinkut/platform';
-import { createHttpApp } from '@blinkut/service-kit';
+import { createHttpApp, createRedis } from '@blinkut/service-kit';
 import { AppModule } from './app.module.js';
-import { createRedis } from './cache/redis.js';
 import { catalogConfigSchema } from './config.js';
 import { createDatabase } from './database/database.js';
 

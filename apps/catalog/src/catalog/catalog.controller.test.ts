@@ -1,13 +1,13 @@
 import { storeProductsResponseSchema } from '@blinkut/contracts';
 import { createLogger } from '@blinkut/platform';
 import { createHttpApp } from '@blinkut/service-kit';
+import { startTestRedis, type TestRedis } from '@blinkut/service-kit/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
 import { StockProjector } from '../projection/stock-projector.js';
 import { testConfig } from '../testing/config.js';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
-import { startTestRedis, type TestRedis } from '../testing/redis.js';
 
 const updatedAt = new Date('2026-12-01T00:00:00.000Z');
 

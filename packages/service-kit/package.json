@@ -33,7 +33,9 @@
     "@testcontainers/redpanda": "12.2.3",
     "kysely": "0.29.10",
     "pg": "8.23.1",
+    "redis": "6.4.0",
     "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
     "vitest": "5.1.2"
   },
   "devDependencies": {
@@ -47,6 +49,7 @@
     "@types/pg": "8.23.1",
     "kysely": "0.29.10",
     "pg": "8.23.1",
+    "redis": "6.4.0",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "vitest": "5.1.2"

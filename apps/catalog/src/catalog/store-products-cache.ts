@@ -1,6 +1,6 @@
 import type { StoreProductsResponse } from '@blinkut/contracts';
+import { REDIS, type Redis } from '@blinkut/service-kit';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { REDIS, type Redis } from '../cache/redis.js';
 import { CATALOG_CONFIG, type CatalogConfig } from '../config.js';
 
 const keyOf = (storeId: string) => `catalog:store-products:v1:${storeId}`;

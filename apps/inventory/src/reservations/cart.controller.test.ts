@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { problemSchema, reserveResponseSchema } from '@blinkut/contracts';
 import { createLogger, issueAccessToken } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { startTestRedis, type TestRedis } from '@blinkut/service-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { TEST_JWT_SECRET as JWT_SECRET, testConfig } from '../testing/config.js';
@@ -12,11 +13,14 @@ describe('POST /api/cart/reserve', () => {
   let app: NestFastifyApplication;
   let token: string;
 
+  let testRedis: TestRedis;
+
   beforeAll(async () => {
+    testRedis = await startTestRedis();
     testDb = await startTestDatabase();
     const config = testConfig();
     const logger = createLogger('inventory', { level: 'silent' });
-    app = await createApp(logger, { config, db: testDb.db });
+    app = await createApp(logger, { config, db: testDb.db, redis: testRedis.redis });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
     token = await issueAccessToken(JWT_SECRET, 'user-1', 60);
@@ -24,6 +28,7 @@ describe('POST /api/cart/reserve', () => {
 
   afterAll(async () => {
     await app.close();
+    await testRedis.stop();
     await testDb.stop();
   });
 

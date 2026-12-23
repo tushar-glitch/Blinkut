@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { createLogger } from '@blinkut/platform';
 import pg from 'pg';
 import { inject } from 'vitest';
+import { createRedis, type Redis } from './redis.js';
 import './vitest-global-setup.js';
 
 export interface TestPostgres {
@@ -25,6 +27,19 @@ export function testKafkaBrokers(): string[] {
   return [inject('kafkaBrokers')];
 }
 
-export function testRedisUrl(): string {
-  return inject('redisUrl');
+export interface TestRedis {
+  redis: Redis;
+  stop: () => Promise<void>;
+}
+
+// A connected client to the run's shared Redis; tests keep their keys apart by unique ids.
+export async function startTestRedis(): Promise<TestRedis> {
+  const redis = createRedis(inject('redisUrl'), createLogger('test', { level: 'silent' }));
+  await redis.connect();
+  return {
+    redis,
+    stop: async () => {
+      if (redis.isOpen) await redis.close();
+    },
+  };
 }

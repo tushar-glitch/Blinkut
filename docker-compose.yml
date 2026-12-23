@@ -80,6 +80,7 @@ services:
     environment:
       <<: *secrets
       EVAL_ENABLED: ${EVAL_ENABLED:-true}
+      REDIS_URL: redis://redis:6379
 
   catalog:
     <<: *service

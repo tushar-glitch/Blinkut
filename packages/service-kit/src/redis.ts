@@ -3,9 +3,7 @@ import { createClient } from 'redis';
 
 export const REDIS = Symbol('REDIS');
 
-// The cache is an optimisation, never a dependency: commands fail fast instead of queueing while
-// Redis is away, and callers fall back to Postgres.
-// The slice of the client the catalog uses.
+// The slice of the client the services use.
 export interface Redis {
   readonly isOpen: boolean;
   connect(): Promise<unknown>;
@@ -17,8 +15,11 @@ export interface Redis {
     options: { expiration: { type: 'PX'; value: number } },
   ): Promise<unknown>;
   del(key: string): Promise<number>;
+  eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>;
 }
 
+// Redis only ever makes things faster or fairer, never correct: commands fail fast instead of
+// queueing while it is away, and every caller has a fallback.
 export function createRedis(url: string, logger: Logger): Redis {
   const client = createClient({
     url,

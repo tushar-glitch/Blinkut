@@ -12,6 +12,7 @@ export function testConfig(overrides: Record<string, string> = {}): InventoryCon
     ORDER_CONSUMER_ENABLED: 'false',
     RESERVATION_SWEEP_INTERVAL_MS: '0',
     OUTBOX_RELAY_INTERVAL_MS: '0',
+    RESERVE_RATE_LIMIT_PER_SECOND: '100000',
     ...overrides,
   });
 }

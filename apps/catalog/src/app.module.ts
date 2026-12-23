@@ -1,8 +1,13 @@
 import { INVENTORY_EVENTS_TOPIC } from '@blinkut/contracts';
-import { EventConsumer, HealthController, ProblemFilter } from '@blinkut/service-kit';
+import {
+  EventConsumer,
+  HealthController,
+  ProblemFilter,
+  REDIS,
+  type Redis,
+} from '@blinkut/service-kit';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
-import { REDIS, type Redis } from './cache/redis.js';
 import { CatalogController } from './catalog/catalog.controller.js';
 import { CatalogService } from './catalog/catalog.service.js';
 import { StoreProductsCache } from './catalog/store-products-cache.js';

@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { INVENTORY_EVENTS_TOPIC, storeProductsResponseSchema } from '@blinkut/contracts';
 import { createLogger } from '@blinkut/platform';
 import { createHttpApp } from '@blinkut/service-kit';
-import { testKafkaBrokers } from '@blinkut/service-kit/testing';
+import { startTestRedis, testKafkaBrokers, type TestRedis } from '@blinkut/service-kit/testing';
 import { KafkaJS } from '@confluentinc/kafka-javascript';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../app.module.js';
 import { testConfig } from '../testing/config.js';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
-import { startTestRedis, type TestRedis } from '../testing/redis.js';
 
 function stockEvent(storeId: string, version: number, available: number) {
   return {

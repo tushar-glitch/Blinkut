@@ -17,6 +17,12 @@ export const inventoryConfigSchema = z.object({
   INTERNAL_API_TOKEN: z.string().min(32),
   ORDER_CONSUMER_ENABLED: z.stringbool().default(true),
   KAFKA_BROKERS: commaSeparatedSchema.default(['localhost:19092']),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6380'),
+  // Spike protection on POST /api/cart/reserve: per-user rate, then a bounded waiting room.
+  RESERVE_RATE_LIMIT_PER_SECOND: z.coerce.number().int().positive().default(5),
+  RESERVE_MAX_ACTIVE: z.coerce.number().int().positive().default(20),
+  RESERVE_MAX_WAITING: z.coerce.number().int().nonnegative().default(2000),
+  RESERVE_MAX_WAIT_MS: z.coerce.number().int().positive().default(1000),
   // 0 turns the relay off.
   OUTBOX_RELAY_INTERVAL_MS: z.coerce.number().int().nonnegative().default(100),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(3600),

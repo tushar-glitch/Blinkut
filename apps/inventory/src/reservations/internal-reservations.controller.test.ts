@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { holdReservationResponseSchema } from '@blinkut/contracts';
 import { createLogger } from '@blinkut/platform';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { startTestRedis, type TestRedis } from '@blinkut/service-kit/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import { TEST_INTERNAL_TOKEN, testConfig } from '../testing/config.js';
@@ -13,11 +14,15 @@ describe('POST /internal/reservations/:id/hold', () => {
   let app: NestFastifyApplication;
   let reservationId: string;
 
+  let testRedis: TestRedis;
+
   beforeAll(async () => {
+    testRedis = await startTestRedis();
     testDb = await startTestDatabase();
     app = await createApp(createLogger('inventory', { level: 'silent' }), {
       config: testConfig(),
       db: testDb.db,
+      redis: testRedis.redis,
     });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
@@ -41,6 +46,7 @@ describe('POST /internal/reservations/:id/hold', () => {
 
   afterAll(async () => {
     await app.close();
+    await testRedis.stop();
     await testDb.stop();
   });
 

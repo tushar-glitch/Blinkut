@@ -1,11 +1,16 @@
 import { INVENTORY_EVENTS_TOPIC, ORDER_EVENTS_TOPIC } from '@blinkut/contracts';
 import {
   ACCESS_TOKEN_SECRET,
+  ADMISSION_QUEUE,
+  AdmissionQueue,
   EventConsumer,
   HealthController,
   INTERNAL_API_TOKEN,
   OutboxRelay,
   ProblemFilter,
+  RATE_LIMITER,
+  RateLimiter,
+  type Redis,
 } from '@blinkut/service-kit';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
@@ -23,11 +28,12 @@ import { ReservationService } from './reservations/reservation.service.js';
 export interface AppDependencies {
   config: InventoryConfig;
   db: InventoryDb;
+  redis: Redis;
 }
 
 @Module({})
 export class AppModule {
-  static forRoot({ config, db }: AppDependencies): DynamicModule {
+  static forRoot({ config, db, redis }: AppDependencies): DynamicModule {
     return {
       module: AppModule,
       controllers: [
@@ -40,6 +46,23 @@ export class AppModule {
         { provide: INVENTORY_CONFIG, useValue: config },
         { provide: ACCESS_TOKEN_SECRET, useValue: config.JWT_SECRET },
         { provide: INTERNAL_API_TOKEN, useValue: config.INTERNAL_API_TOKEN },
+        {
+          provide: ADMISSION_QUEUE,
+          useValue: new AdmissionQueue({
+            maxActive: config.RESERVE_MAX_ACTIVE,
+            maxWaiting: config.RESERVE_MAX_WAITING,
+            maxWaitMs: config.RESERVE_MAX_WAIT_MS,
+          }),
+        },
+        {
+          provide: RATE_LIMITER,
+          useValue: new RateLimiter({
+            redis,
+            name: 'reserve',
+            limit: config.RESERVE_RATE_LIMIT_PER_SECOND,
+            windowMs: 1000,
+          }),
+        },
         { provide: DATABASE, useValue: db },
         { provide: APP_FILTER, useClass: ProblemFilter },
         ReservationService,

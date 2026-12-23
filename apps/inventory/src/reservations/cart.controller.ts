@@ -3,16 +3,25 @@ import {
   type ReserveRequest,
   type ReserveResponse,
 } from '@blinkut/contracts';
-import { AuthGuard, ProblemException, UserId, ZodValidationPipe } from '@blinkut/service-kit';
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import {
+  AdmissionInterceptor,
+  AuthGuard,
+  ProblemException,
+  RateLimitGuard,
+  UserId,
+  ZodValidationPipe,
+} from '@blinkut/service-kit';
+import { Body, Controller, Post, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ReservationService } from './reservation.service.js';
 
 @Controller('api/cart')
-@UseGuards(AuthGuard)
 export class CartController {
   constructor(private readonly reservations: ReservationService) {}
 
+  // Cheapest check first: who you are, then how often you ask, then a place in the waiting room.
   @Post('reserve')
+  @UseGuards(AuthGuard, RateLimitGuard)
+  @UseInterceptors(AdmissionInterceptor)
   async reserve(
     @UserId() userId: string,
     @Body(new ZodValidationPipe(reserveRequestSchema)) body: ReserveRequest,

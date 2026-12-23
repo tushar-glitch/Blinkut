@@ -130,6 +130,15 @@ Every transition is a compare-and-set on the current status, so a retried or dup
 
 A sweeper releases expired reservations and lapsed holds every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
 
+### Spike protection
+
+A request to reserve passes, cheapest check first:
+
+1. **Auth**: a valid bearer token.
+2. **Per-user rate limit**: `RESERVE_RATE_LIMIT_PER_SECOND` (default 5) per user, counted in Redis with an atomic script so every instance shares the count. Over it: 429 `OVERLOADED` with `Retry-After` set to what is left of the window. If Redis is down the limiter lets requests through; the next two layers still protect the database.
+3. **Waiting room**: at most `RESERVE_MAX_ACTIVE` (default 20, about twice the database pool) reservations run at once per instance; up to `RESERVE_MAX_WAITING` more wait in arrival order for up to `RESERVE_MAX_WAIT_MS`. A request that finds the room full, or waits too long, gets 429 with `Retry-After: 1` straight away. This is the backpressure: overload turns into fast, honest answers instead of a pile of requests timing out together.
+4. **Sold-out gate**: once a product is out, further requests are answered from memory (above).
+
 ### `POST /api/cart/reserve`
 
 Body `{"store_id", "product_id", "qty"}` (`qty` 1–10, default 1).
