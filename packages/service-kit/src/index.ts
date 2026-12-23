@@ -1,4 +1,5 @@
 export * from './auth.guard.js';
+export * from './database.js';
 export * from './http-app.js';
 export * from './nest-logger.js';
 export * from './poller.js';
