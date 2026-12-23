@@ -75,6 +75,15 @@ cp apps/payment-mock/.env.example apps/payment-mock/.env
 pnpm --filter @blinkut/payment-mock start  # http://localhost:3004
 ```
 
+### Running the whole system
+
+```sh
+docker compose --profile app up -d --build   # all services behind Caddy on http://localhost:8080
+node scripts/smoke.mjs                       # end-to-end check through the public API
+```
+
+Each service image is built from the one `Dockerfile` (`--build-arg APP=<service>`) and runs its migrations on start. Caddy (`deploy/Caddyfile`) is the only public entry point and routes `/api/*` to the owning service; `/internal` is never exposed. The smoke test seeds a product, has more buyers than units race for it, checks out every winner (retrying each with the same key), waits for every order to settle, and then for the catalog to show the failed orders' units back on sale, which exercises every event path. Redis is published on host port 6380 so it does not clash with a local Redis.
+
 Every request gets an `x-correlation-id` (a safe client-supplied value is kept, anything else is replaced), echoed in the response and stamped on every log line.
 
 ## Data model (inventory)

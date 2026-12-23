@@ -1,0 +1,27 @@
+# The single public entry point. Routes the public API to its service; /internal is never exposed.
+:80 {
+	handle /api/eval/* {
+		reverse_proxy inventory:3001
+	}
+	handle /api/cart/* {
+		reverse_proxy inventory:3001
+	}
+	handle /api/stores/* {
+		reverse_proxy catalog:3002
+	}
+	handle /api/checkout {
+		reverse_proxy checkout:3003
+	}
+	handle /api/orders/* {
+		reverse_proxy checkout:3003
+	}
+	handle /api/payments/* {
+		reverse_proxy checkout:3003
+	}
+	handle /health {
+		respond "ok" 200
+	}
+	handle {
+		respond 404
+	}
+}

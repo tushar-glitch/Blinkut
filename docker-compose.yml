@@ -1,5 +1,26 @@
 name: blinkut
 
+# `docker compose up -d` starts the infrastructure for local development.
+# `docker compose --profile app up -d --build` also runs every service behind Caddy on :8080.
+# Secrets below are development defaults; override them through a .env file next to this one.
+
+x-service: &service
+  profiles: [app]
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redpanda: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+x-secrets: &secrets
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: postgres://blinkut:blinkut@postgres:5432/blinkut
+  KAFKA_BROKERS: redpanda:9092
+  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me-in-production}
+  INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-dev-internal-token-change-me-in-production}
+  PROVIDER_API_KEY: ${PROVIDER_API_KEY:-local-dev-provider-key-change-me-in-production}
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-whsec_aiopen_r2_test}
+
 services:
   postgres:
     image: postgres:19.0-alpine
@@ -22,7 +43,8 @@ services:
     # Redis holds limiter and waiting-room state: it must refuse writes, never silently evict.
     command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
     ports:
-      - 127.0.0.1:6379:6379
+      # 6380 on the host, so an existing local Redis on 6379 does not clash.
+      - 127.0.0.1:6380:6379
     volumes:
       - redis-data:/data
     healthcheck:
@@ -50,6 +72,51 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  inventory:
+    <<: *service
+    build: { context: ., args: { APP: inventory } }
+    command: [sh, -c, 'node dist/database/migrate.js && exec node dist/main.js']
+    environment:
+      <<: *secrets
+      EVAL_ENABLED: ${EVAL_ENABLED:-true}
+
+  catalog:
+    <<: *service
+    build: { context: ., args: { APP: catalog } }
+    command: [sh, -c, 'node dist/database/migrate.js && exec node dist/main.js']
+    environment:
+      <<: *secrets
+      REDIS_URL: redis://redis:6379
+
+  checkout:
+    <<: *service
+    build: { context: ., args: { APP: checkout } }
+    command: [sh, -c, 'node dist/database/migrate.js && exec node dist/main.js']
+    environment:
+      <<: *secrets
+      INVENTORY_URL: http://inventory:3001
+      PAYMENT_PROVIDER_URL: http://payment-mock:3004
+
+  payment-mock:
+    <<: *service
+    build: { context: ., args: { APP: payment-mock } }
+    environment:
+      <<: *secrets
+      WEBHOOK_URL: http://checkout:3003/api/payments/webhook
+      PAYMENT_FAILURE_RATE: ${PAYMENT_FAILURE_RATE:-0.1}
+      WEBHOOK_DROP_RATE: ${WEBHOOK_DROP_RATE:-0.05}
+      WEBHOOK_DUPLICATE_RATE: ${WEBHOOK_DUPLICATE_RATE:-0.1}
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    profiles: [app]
+    restart: unless-stopped
+    ports:
+      - 8080:80
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [inventory, catalog, checkout]
 
 volumes:
   postgres-data:
