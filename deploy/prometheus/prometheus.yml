@@ -12,3 +12,5 @@ scrape_configs:
     dns_sd_configs: [{ names: [checkout], type: A, port: 3003, refresh_interval: 10s }]
   - job_name: payment-mock
     dns_sd_configs: [{ names: [payment-mock], type: A, port: 3004, refresh_interval: 10s }]
+  - job_name: notification
+    dns_sd_configs: [{ names: [notification], type: A, port: 3005, refresh_interval: 10s }]

@@ -22,6 +22,7 @@ A pnpm workspace:
 | `apps/catalog/`         | Catalog service: per-store stock read model projected from inventory events                                                      |
 | `apps/checkout/`        | Checkout service: orders and the payment saga across inventory and the payment provider                                          |
 | `apps/payment-mock/`    | Mock payment provider: delayed settlement, signed webhooks that are sometimes lost, repeated or retried                          |
+| `apps/notification/`    | Notification worker: tells buyers what happened to their order, once per order event                                             |
 | `apps/ops-mcp/`         | Ops copilot: MCP server with read-only tools over metrics, stock, orders and event traces                                        |
 | `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
@@ -206,6 +207,10 @@ late payment.succeeded on a FAILED order ──► refund ──► order.paymen
 
 The order, to its owner only (404 otherwise).
 
+## Notifications
+
+The notification worker consumes `checkout.orders.v1` (group `notification-worker`) and tells the buyer about each order event: placed, confirmed, cancelled (with the reason) and late-payment refund. The push channel is mocked as a log line. The send runs inside the transaction that inserts `notification.notifications`, keyed by event id: a failed send rolls back and is retried, a redelivered event finds its row and sends nothing, and the event id goes to the channel as its idempotency key for the one remaining case (a crash between send and commit). Its only HTTP routes are `/health` and `/metrics` (`notifications_sent_total`).
+
 ## Mock payment provider
 
 Stands in for a real gateway so the saga meets real-world failure modes. `POST /v1/payments` (`x-internal-token`, idempotent per `order_id`) returns a `PENDING` payment that settles after `SETTLE_DELAY_MIN_MS`..`SETTLE_DELAY_MAX_MS`, failing with probability `PAYMENT_FAILURE_RATE`. The outcome is sent to `WEBHOOK_URL` as `payment.succeeded` / `payment.failed`, signed with `WEBHOOK_SECRET` (`X-Signature: t=..,v1=..`) and retried with backoff on any non-2xx. With probability `WEBHOOK_DROP_RATE` the webhook is never sent (the payment still settles, so the merchant must ask `GET /v1/payments/:id`), and with `WEBHOOK_DUPLICATE_RATE` it is sent twice with the same event id. `POST /v1/payments/:id/refund` refunds a settled payment and reports `payment.refunded`. State is in memory.
@@ -278,7 +283,7 @@ On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 unit
 
 ## Status
 
-Work in progress: shared contracts, platform package, inventory schema and reservation core (proven oversell-free under concurrency), `POST /api/cart/reserve`, `POST /api/eval/setup`, outbox relay, catalog read model.
+Every service the brief asks for is built and tested: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability and the ops copilot. Next: deployment and the load test against it.
 
 ## Requirements
 

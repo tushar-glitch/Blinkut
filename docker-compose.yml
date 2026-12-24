@@ -118,6 +118,14 @@ services:
       WEBHOOK_DROP_RATE: ${WEBHOOK_DROP_RATE:-0.05}
       WEBHOOK_DUPLICATE_RATE: ${WEBHOOK_DUPLICATE_RATE:-0.1}
 
+  notification:
+    <<: *service
+    build: { context: ., args: { APP: notification } }
+    command: [sh, -c, 'node dist/database/migrate.js && exec node dist/main.js']
+    environment:
+      <<: *secrets
+      PORT: 3005
+
   caddy:
     image: caddy:2.11.9-alpine
     profiles: [app]
