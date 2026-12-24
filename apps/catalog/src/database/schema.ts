@@ -9,8 +9,15 @@ export interface StoreProductsTable {
   updated_at: Date;
 }
 
+export interface StoresTable {
+  store_id: string;
+  lat: number;
+  lng: number;
+}
+
 export interface CatalogDatabase {
   store_products: StoreProductsTable;
+  stores: StoresTable;
 }
 
 export type StoreProductRow = Selectable<StoreProductsTable>;

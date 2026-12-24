@@ -1,4 +1,4 @@
-import { storeProductsResponseSchema } from '@blinkut/contracts';
+import { nearestStoresResponseSchema, storeProductsResponseSchema } from '@blinkut/contracts';
 import { createLogger } from '@blinkut/platform';
 import { createHttpApp } from '@blinkut/service-kit';
 import { startTestRedis, type TestRedis } from '@blinkut/service-kit/testing';
@@ -107,6 +107,32 @@ describe('GET /api/stores/:storeId/products', () => {
     await app.get(StockProjector).handle(Buffer.from(JSON.stringify(event)));
 
     expect(await availableAt('s3')).toBe(3);
+  });
+
+  it('finds the nearest seeded stores that have the product in stock', async () => {
+    // blr-001 sits next to the Bengaluru centre, blr-100 at the edge; blr-002 is sold out.
+    await seed('blr-001', 'mango', 3);
+    await seed('blr-002', 'mango', 0);
+    await seed('blr-100', 'mango', 7);
+    await seed('del-001', 'mango', 9);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/products/mango/nearest-stores?lat=12.9716&lng=77.5946&limit=2',
+    });
+
+    const body = nearestStoresResponseSchema.parse(res.json());
+    expect(body.stores.map((store) => store.store_id)).toEqual(['blr-001', 'blr-100']);
+    expect(body.stores[0]?.distance_km).toBeLessThan(2);
+    expect(body.stores[1]?.distance_km).toBeGreaterThan(10);
+  });
+
+  it('rejects coordinates that are not on the globe', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/products/mango/nearest-stores?lat=91&lng=0',
+    });
+    expect(res.statusCode).toBe(400);
   });
 
   it('keeps answering from Postgres when Redis is gone', async () => {

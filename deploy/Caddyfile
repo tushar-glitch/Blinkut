@@ -25,7 +25,8 @@
 	handle /api/cart/* {
 		import service inventory 3001
 	}
-	handle /api/stores/* {
+	@catalog path /api/stores/* /api/products/*
+	handle @catalog {
 		import service catalog 3002
 	}
 	handle /api/checkout {

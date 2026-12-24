@@ -1,5 +1,5 @@
 import { reserveRequestSchema, reserveResponseSchema } from '../http/cart.js';
-import { storeProductsResponseSchema } from '../http/catalog.js';
+import { nearestStoresResponseSchema, storeProductsResponseSchema } from '../http/catalog.js';
 import { checkoutRequestSchema, orderResponseSchema } from '../http/checkout.js';
 import { evalSetupRequestSchema, evalSetupResponseSchema } from '../http/eval.js';
 import { holdReservationRequestSchema, holdReservationResponseSchema } from '../http/internal.js';
@@ -36,6 +36,7 @@ export function buildOpenApi() {
       schemas: {
         Problem: jsonSchema(problemSchema),
         StoreProductsResponse: jsonSchema(storeProductsResponseSchema),
+        NearestStoresResponse: jsonSchema(nearestStoresResponseSchema),
         ReserveRequest: jsonSchema(reserveRequestSchema, 'input'),
         ReserveResponse: jsonSchema(reserveResponseSchema),
         CheckoutRequest: jsonSchema(checkoutRequestSchema, 'input'),
@@ -62,6 +63,41 @@ export function buildOpenApi() {
               ...json('StoreProductsResponse'),
             },
             '404': problem('NOT_FOUND: unknown route'),
+          },
+        },
+      },
+      '/api/products/{productId}/nearest-stores': {
+        get: {
+          operationId: 'nearestStores',
+          security: [],
+          tags: ['catalog'],
+          summary: 'The closest dark stores with the product in stock, from the read model',
+          parameters: [
+            { name: 'productId', in: 'path', required: true, schema: { type: 'string' } },
+            {
+              name: 'lat',
+              in: 'query',
+              required: true,
+              schema: { type: 'number', minimum: -90, maximum: 90 },
+              description: 'Latitude of the buyer',
+            },
+            {
+              name: 'lng',
+              in: 'query',
+              required: true,
+              schema: { type: 'number', minimum: -180, maximum: 180 },
+              description: 'Longitude of the buyer',
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              schema: { type: 'integer', minimum: 1, maximum: 20, default: 5 },
+              description: 'Most stores to return',
+            },
+          ],
+          responses: {
+            '200': { description: 'Stores, nearest first', ...json('NearestStoresResponse') },
+            '400': problem('VALIDATION_FAILED'),
           },
         },
       },

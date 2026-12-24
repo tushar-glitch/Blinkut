@@ -174,6 +174,10 @@ Responses are cached in Redis per store for `CATALOG_CACHE_TTL_MS` (default 2000
 
 `{"store_id", "products": [{"product_id", "available", "in_stock", "updated_at"}]}`, ordered by `product_id`; a store with no stock yet returns an empty list.
 
+### `GET /api/products/:productId/nearest-stores?lat=&lng=&limit=`
+
+When the buyer's store is sold out: the closest stores (up to `limit`, default 5, max 20) that still have the product, as `{"product_id", "stores": [{"store_id", "distance_km", "available"}]}`, nearest first. Distance is the great-circle (haversine) distance computed in Postgres against `catalog.stores`, which a migration seeds with 500 dark stores, 100 around each of Bengaluru, Mumbai, Delhi, Hyderabad and Chennai (`blr-001`..`maa-100`). Stores without a location, such as eval stores, are not returned.
+
 ## Checkout
 
 ### `POST /api/checkout`
