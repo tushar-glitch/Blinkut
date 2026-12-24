@@ -46,5 +46,7 @@ jobs:
           name: load-test-summary
           path: loadtest/results/summary.json
           if-no-files-found: ignore
+      - name: Chaos test
+        run: scripts/chaos.sh
       - if: failure()
         run: docker compose --profile app logs --tail 200

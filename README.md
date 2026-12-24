@@ -286,6 +286,12 @@ docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadt
 
 On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 units): **0 oversold, 0 unaccounted, 0.04% errors**; p95 is CPU-bound there (about 4.8 s for reserve, most of it spent queued), which is what the deployed run measures properly.
 
+### Chaos test
+
+`scripts/chaos.sh` runs the sale for 60 s (300 units, 200 req/s) against the running stack and, while it runs, kills Redpanda for 10 s, then kills inventory, then checkout (SIGKILL, restarted 5 s later). Errors are expected while a service is down, so only the invariants are judged: once the system settles (every order out of `PENDING_PAYMENT`, both outboxes fully published, the catalog equal to inventory for the store), no unit may be oversold or unaccounted for, something must have sold, and confirmed orders must equal units sold. CI runs it after the load test.
+
+A local run: 304 reservations won, 193 orders placed, settled to 174 `CONFIRMED` and 19 `FAILED`; ledger 15 available + 111 reserved + 174 sold = 300, catalog caught up, nothing lost in the outboxes. The 111 reserved are reservations whose checkout was refused while checkout or inventory was down; they return to sale when their TTL lapses.
+
 ## Status
 
 Every service the brief asks for is built and tested: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability and the ops copilot. Next: deployment and the load test against it.

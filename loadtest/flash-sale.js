@@ -1,9 +1,10 @@
 // Flash-sale load test: one hot product at one store, many buyers at once.
 //   docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadtest \
 //     -e BASE_URL=http://caddy grafana/k6:2.4.0 run flash-sale.js
-// Knobs (env): BASE_URL, STOCK, USERS, RATE (requests/s), DURATION.
+// Knobs (env): BASE_URL, STOCK, USERS, RATE (requests/s), DURATION, STORE, MAX_ERROR_RATE.
 // Fails if any unit is oversold or unaccounted for (checked against inventory's own ledger after
-// the run), if the error rate reaches 1%, or if p95 reaches P95_MS (default 500).
+// the run), if the error rate reaches MAX_ERROR_RATE (default 1%), or if p95 reaches P95_MS
+// (default 500).
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter, Gauge } from 'k6/metrics';
@@ -16,6 +17,7 @@ const USERS = Number(__ENV.USERS || 1000);
 const RATE = Number(__ENV.RATE || 1000);
 const DURATION = __ENV.DURATION || '30s';
 const P95_MS = Number(__ENV.P95_MS || 500);
+const MAX_ERROR_RATE = Number(__ENV.MAX_ERROR_RATE || 0.01);
 const PRODUCT = 'hot-1';
 
 const reserved = new Counter('reservations_succeeded');
@@ -42,7 +44,7 @@ export const options = {
   thresholds: {
     oversold_units: ['value==0'],
     unaccounted_units: ['value==0'],
-    http_req_failed: ['rate<0.01'],
+    http_req_failed: [`rate<${MAX_ERROR_RATE}`],
     http_req_duration: [`p(95)<${P95_MS}`],
     'http_req_duration{name:reserve}': [`p(95)<${P95_MS}`],
     'http_req_duration{name:checkout}': [`p(95)<${P95_MS * 2}`],
@@ -52,7 +54,7 @@ export const options = {
 
 export function setup() {
   // Init code runs once per VU, so the store id is chosen here and handed to every VU.
-  const store = `load-${Date.now()}`;
+  const store = __ENV.STORE || `load-${Date.now()}`;
   const res = http.post(
     `${BASE_URL}/api/eval/setup`,
     JSON.stringify({ store_id: store, product_id: PRODUCT, stock: STOCK, users: USERS }),
