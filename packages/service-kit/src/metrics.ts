@@ -1,4 +1,4 @@
-import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 
 // One registry per process, served at /metrics. Metrics are created on first use and reused, so
 // building several apps in one process (as the tests do) never registers a name twice.

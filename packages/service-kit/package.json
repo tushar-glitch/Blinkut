@@ -21,7 +21,7 @@
   "dependencies": {
     "@blinkut/contracts": "workspace:*",
     "@blinkut/platform": "workspace:*",
-    "prom-client": "15.1.3",
+    "@prometheus-io/client": "0.16.1",
     "zod": "4.6.7"
   },
   "peerDependencies": {

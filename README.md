@@ -22,6 +22,7 @@ A pnpm workspace:
 | `apps/catalog/`         | Catalog service: per-store stock read model projected from inventory events                                                      |
 | `apps/checkout/`        | Checkout service: orders and the payment saga across inventory and the payment provider                                          |
 | `apps/payment-mock/`    | Mock payment provider: delayed settlement, signed webhooks that are sometimes lost, repeated or retried                          |
+| `apps/ops-mcp/`         | Ops copilot: MCP server with read-only tools over metrics, stock, orders and event traces                                        |
 | `packages/contracts/`   | Shared API and event schemas (Zod), the source of truth for every service boundary                                               |
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
 | `packages/service-kit/` | NestJS pieces every HTTP service shares: bootstrap with correlation, problem+json errors, Zod validation, bearer auth, pollers   |
@@ -223,6 +224,21 @@ Every service serves Prometheus metrics at `/metrics` (not routed by the gateway
 Prometheus (`deploy/prometheus/prometheus.yml`) scrapes every replica of every service, found through Docker's DNS. Grafana is provisioned with the **Blinkut flash sale** dashboard (`deploy/grafana/dashboards/flash-sale.json`) and served read-only at `/grafana/` through the gateway (`GRAFANA_ADMIN_PASSWORD` for editing). Its rows: RED per service and route; reserve outcomes, waiting room and orders; outbox backlog age, catalog freshness and event throughput. Under a local 200 req/s run the catalog's p95 projection lag was about 2 s.
 
 Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog.
+
+### Ops copilot (MCP)
+
+`apps/ops-mcp` is a Model Context Protocol server (stdio) that lets an AI assistant operate the sale with read-only tools. Its database sessions are read-only and time-boxed (`default_transaction_read_only`, 5 s statement timeout), so nothing an assistant asks can change state.
+
+| Tool                    | Answers                                                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `flash_sale_health`     | Up, req/s, 5xx ratio and p95 per service; reserve outcomes; shedding; outbox backlog; catalog lag; plain-language findings |
+| `promql_query`          | Any instant PromQL query                                                                                                   |
+| `stock_status`          | One product's ledger: available/reserved, reservations by status, latest events                                            |
+| `order_trace`           | One order end to end: state, payment, its reservation and every event both services wrote                                  |
+| `events_by_correlation` | Every event one request caused, across both outboxes                                                                       |
+| `stuck_work`            | Unpaid orders past an age, refunds owed, holds about to lapse, unpublished events                                          |
+
+With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL` and `PROMETHEUS_URL`. Ask, for example, "why is order … still pending?" or "is the sale healthy?".
 
 ## Continuous integration
 

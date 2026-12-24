@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "blinkut-ops": {
+      "command": "node",
+      "args": ["apps/ops-mcp/dist/main.js"],
+      "env": {
+        "DATABASE_URL": "postgres://blinkut:blinkut@localhost:5432/blinkut",
+        "PROMETHEUS_URL": "http://localhost:9090"
+      }
+    }
+  }
+}

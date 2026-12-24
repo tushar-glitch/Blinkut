@@ -1,0 +1,25 @@
+{
+  "name": "@blinkut/ops-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Ops copilot: an MCP server that gives an AI assistant read-only tools over metrics, stock, orders and event traces",
+  "type": "module",
+  "bin": {
+    "blinkut-ops-mcp": "dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --env-file-if-exists=.env dist/main.js"
+  },
+  "dependencies": {
+    "@blinkut/platform": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@blinkut/service-kit": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}
