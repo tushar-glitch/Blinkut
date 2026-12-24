@@ -10,7 +10,45 @@ Backend for a festival-night flash sale across Blinkut's dark stores: a burst of
 
 ## Approach
 
-A small set of event-driven TypeScript services (catalog, inventory, checkout, notifications) connected through a message broker. Details are documented here as each part lands.
+Event-driven TypeScript services behind one gateway. Inventory's Postgres row is the only truth for stock; every other view of it is fed by events published through transactional outboxes.
+
+```mermaid
+flowchart LR
+  buyer([Buyers / k6]) --> caddy[Caddy gateway]
+  provider[Mock payment provider]
+
+  subgraph services[Services]
+    catalog[Catalog<br/>read model + cache]
+    inventory[Inventory<br/>reservations, source of truth]
+    checkout[Checkout<br/>orders + payment saga]
+    notification[Notification worker]
+  end
+
+  caddy -- "GET /api/stores, /api/products" --> catalog
+  caddy -- "POST /api/cart/reserve, /api/eval" --> inventory
+  caddy -- "POST /api/checkout, GET /api/orders, webhook" --> checkout
+
+  inventory -- "rate limit + waiting room" --- redis[(Redis)]
+  catalog -- "per-store cache" --- redis
+  inventory --- pgInv[(Postgres<br/>inventory + outbox)]
+  checkout --- pgChk[(Postgres<br/>checkout + outbox)]
+  catalog --- pgCat[(Postgres<br/>catalog)]
+
+  checkout -- "hold (sync, internal)" --> inventory
+  checkout -- "create payment" --> provider
+  provider -- "signed webhook" --> caddy
+
+  pgInv -. "outbox relay" .-> invTopic{{inventory.events.v1<br/>key store:product}}
+  pgChk -. "outbox relay" .-> ordTopic{{checkout.orders.v1<br/>key orderId}}
+  invTopic -.-> catalog
+  ordTopic -. "confirm / release" .-> inventory
+  ordTopic -.-> notification
+
+  prom[Prometheus + Grafana] -. scrape .-> services
+  mcp[Ops copilot MCP] -. "read-only" .-> pgInv & pgChk & prom
+```
+
+Solid lines are synchronous calls; dotted lines are asynchronous (events, scrapes). A sale request flows: the **catalog** shows stock from its projection without touching inventory; **reserve** is one conditional `UPDATE` in inventory (so stock cannot go negative) plus an outbox row in the same transaction; **checkout** holds the reservation synchronously, records the order and its `order.placed` event together, and asks the provider for payment; the provider's signed webhook settles the order, whose event makes inventory confirm or release the units; the **notification worker** tells the buyer. Each piece is described below.
 
 ## Repository layout
 
