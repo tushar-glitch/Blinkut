@@ -126,6 +126,7 @@ services:
       - 8080:80
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docs:/srv/docs:ro
     depends_on:
       inventory: { condition: service_healthy }
       catalog: { condition: service_healthy }

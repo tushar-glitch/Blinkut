@@ -40,6 +40,11 @@
 	handle /grafana* {
 		reverse_proxy grafana:3000
 	}
+	# The published OpenAPI and AsyncAPI documents.
+	handle_path /docs/* {
+		root * /srv/docs
+		file_server
+	}
 	handle /health {
 		respond "ok" 200
 	}

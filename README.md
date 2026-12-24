@@ -27,6 +27,10 @@ A pnpm workspace:
 | `packages/platform/`    | Framework-agnostic runtime pieces: structured logging with correlation ids, config validation, access tokens, webhook signatures |
 | `packages/service-kit/` | NestJS pieces every HTTP service shares: bootstrap with correlation, problem+json errors, Zod validation, bearer auth, pollers   |
 
+## API and event documents
+
+[`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1, every public route plus the eval and internal ones) and [`docs/asyncapi.json`](docs/asyncapi.json) (AsyncAPI 3.0, both topics and every event) are generated from the Zod contracts with `pnpm --filter @blinkut/contracts generate:docs`, and a test fails if they drift. The gateway serves them at `/docs/openapi.json` and `/docs/asyncapi.json`.
+
 ## Events
 
 Every event travels in a common envelope (id, type, schema version, correlation and causation ids, aggregate id and version). Consumers use `aggregateVersion` to ignore events they have already applied, so redelivery and replay are safe.

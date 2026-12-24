@@ -1,0 +1,983 @@
+{
+  "asyncapi": "3.0.0",
+  "info": {
+    "title": "Blinkut Flash Sale events",
+    "version": "1.0.0",
+    "description": "Published through each service's transactional outbox to Redpanda (Kafka API), at least once. Every event is an envelope (see components.schemas.EventMetadata) with a monotonic aggregateVersion: consumers apply an event only if it is newer than what they hold, which makes redelivery, replay and reordering harmless. Payloads are camelCase."
+  },
+  "defaultContentType": "application/json",
+  "servers": {
+    "redpanda": {
+      "host": "redpanda:9092",
+      "protocol": "kafka",
+      "description": "Inside the deployment"
+    }
+  },
+  "channels": {
+    "inventoryEvents": {
+      "address": "inventory.events.v1",
+      "description": "Every change to a store-product's stock. Key: \"<storeId>:<productId>\", so one product's events stay in order on one partition. Each carries the resulting stock level, so any one event is enough to rebuild a projection.",
+      "messages": {
+        "inventory.stock-adjusted": {
+          "name": "inventory.stock-adjusted",
+          "title": "inventory.stock-adjusted",
+          "summary": "Stock set by seeding or restocking",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "inventory.stock-adjusted"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "storeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "productId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stock": {
+                    "type": "object",
+                    "properties": {
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["available", "reserved"],
+                    "additionalProperties": false
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["SEEDED", "RESTOCKED"]
+                  }
+                },
+                "required": ["storeId", "productId", "stock", "reason"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "inventory.reservation-created": {
+          "name": "inventory.reservation-created",
+          "title": "inventory.reservation-created",
+          "summary": "Units reserved for a buyer",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "inventory.reservation-created"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "storeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "productId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stock": {
+                    "type": "object",
+                    "properties": {
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["available", "reserved"],
+                    "additionalProperties": false
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": [
+                  "storeId",
+                  "productId",
+                  "stock",
+                  "reservationId",
+                  "userId",
+                  "quantity",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "inventory.reservation-confirmed": {
+          "name": "inventory.reservation-confirmed",
+          "title": "inventory.reservation-confirmed",
+          "summary": "Reserved units sold",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "inventory.reservation-confirmed"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "storeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "productId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stock": {
+                    "type": "object",
+                    "properties": {
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["available", "reserved"],
+                    "additionalProperties": false
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "storeId",
+                  "productId",
+                  "stock",
+                  "reservationId",
+                  "orderId",
+                  "quantity"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "inventory.reservation-released": {
+          "name": "inventory.reservation-released",
+          "title": "inventory.reservation-released",
+          "summary": "Reserved units back on sale (expired, payment failed or timed out, cancelled)",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "inventory.reservation-released"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "storeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "productId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stock": {
+                    "type": "object",
+                    "properties": {
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["available", "reserved"],
+                    "additionalProperties": false
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["EXPIRED", "PAYMENT_FAILED", "PAYMENT_TIMEOUT", "CANCELLED"]
+                  }
+                },
+                "required": [
+                  "storeId",
+                  "productId",
+                  "stock",
+                  "reservationId",
+                  "quantity",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "orderEvents": {
+      "address": "checkout.orders.v1",
+      "description": "Every change to an order. Key: orderId.",
+      "messages": {
+        "order.placed": {
+          "name": "order.placed",
+          "title": "order.placed",
+          "summary": "An order holds a reservation and awaits payment",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "order.placed"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "storeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "productId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "amountMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "currency": {
+                    "type": "string",
+                    "const": "INR"
+                  }
+                },
+                "required": [
+                  "orderId",
+                  "userId",
+                  "reservationId",
+                  "storeId",
+                  "productId",
+                  "quantity",
+                  "amountMinor",
+                  "currency"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "order.confirmed": {
+          "name": "order.confirmed",
+          "title": "order.confirmed",
+          "summary": "Paid in time; inventory confirms the units",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "order.confirmed"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "paymentId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": ["orderId", "userId", "reservationId", "paymentId"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "order.failed": {
+          "name": "order.failed",
+          "title": "order.failed",
+          "summary": "Payment failed or timed out; inventory releases the units",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "order.failed"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["PAYMENT_FAILED", "PAYMENT_TIMEOUT"]
+                  }
+                },
+                "required": ["orderId", "userId", "reservationId", "reason"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "order.payment-refunded": {
+          "name": "order.payment-refunded",
+          "title": "order.payment-refunded",
+          "summary": "A payment that landed after the order failed was refunded",
+          "contentType": "application/json",
+          "payload": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "eventType": {
+                "type": "string",
+                "const": "order.payment-refunded"
+              },
+              "schemaVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "producer": {
+                "type": "string",
+                "minLength": 1
+              },
+              "correlationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "causationId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "aggregateVersion": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "userId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "paymentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "amountMinor": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "currency": {
+                    "type": "string",
+                    "const": "INR"
+                  }
+                },
+                "required": [
+                  "orderId",
+                  "userId",
+                  "reservationId",
+                  "paymentId",
+                  "amountMinor",
+                  "currency"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "eventId",
+              "eventType",
+              "schemaVersion",
+              "occurredAt",
+              "producer",
+              "correlationId",
+              "aggregateId",
+              "aggregateVersion",
+              "payload"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
+  "operations": {
+    "publishInventoryEvents": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/inventoryEvents"
+      },
+      "summary": "inventory publishes; catalog (catalog-stock-projector) consumes",
+      "messages": [
+        {
+          "$ref": "#/channels/inventoryEvents/messages/inventory.stock-adjusted"
+        },
+        {
+          "$ref": "#/channels/inventoryEvents/messages/inventory.reservation-created"
+        },
+        {
+          "$ref": "#/channels/inventoryEvents/messages/inventory.reservation-confirmed"
+        },
+        {
+          "$ref": "#/channels/inventoryEvents/messages/inventory.reservation-released"
+        }
+      ]
+    },
+    "publishOrderEvents": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/orderEvents"
+      },
+      "summary": "checkout publishes; inventory (inventory-order-saga) consumes",
+      "messages": [
+        {
+          "$ref": "#/channels/orderEvents/messages/order.placed"
+        },
+        {
+          "$ref": "#/channels/orderEvents/messages/order.confirmed"
+        },
+        {
+          "$ref": "#/channels/orderEvents/messages/order.failed"
+        },
+        {
+          "$ref": "#/channels/orderEvents/messages/order.payment-refunded"
+        }
+      ]
+    }
+  },
+  "components": {
+    "schemas": {
+      "EventMetadata": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "eventType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "producer": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "causationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "aggregateId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "aggregateVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "eventId",
+          "eventType",
+          "schemaVersion",
+          "occurredAt",
+          "producer",
+          "correlationId",
+          "aggregateId",
+          "aggregateVersion"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
