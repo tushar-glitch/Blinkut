@@ -271,7 +271,7 @@ Replays are safe by construction: consumers apply an event only if its aggregate
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test and the k6 load test against it, and keeps the load-test summary as an artifact.
+`.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test, the k6 load test (300 req/s for 30 s) and the chaos test against it, and keeps the load-test summary as an artifact. The runner shares 4 vCPUs between every container and k6, so CI gates oversell, unaccounted units and errors strictly but latency only loosely (p95 < 3 s); the latency target is measured on the deployment.
 
 ## Load test
 
