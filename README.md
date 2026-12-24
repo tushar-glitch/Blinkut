@@ -244,6 +244,21 @@ Routes are labelled by template, never by raw URL. Logs are one JSON line per re
 
 With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL` and `PROMETHEUS_URL`. Ask, for example, "why is order … still pending?" or "is the sale healthy?".
 
+### Dead letters and replay
+
+Consumers split failures by kind. A transient one (the database is down) is retried with backoff up to 5 s, holding the partition, because skipping an `order.confirmed` to keep going would be worse than waiting. A **poison** message (unreadable, or not a valid event) is moved at once to `<topic>.dlq` with headers saying why and where it came from (`dlq-reason`, `dlq-group`, `dlq-source-topic/partition/offset`), and consumption moves on; `events_consumed_total{outcome="dead_lettered"}` counts them.
+
+`apps/ops-mcp` also ships an operator CLI (`pnpm --filter @blinkut/ops-mcp cli <command>`, with `DATABASE_URL` and `KAFKA_BROKERS`):
+
+| Command                                                            | Does                                                                                                                              |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `dlq list --topic <topic>`                                         | Shows dead letters and why, without moving anything                                                                               |
+| `dlq redrive --topic <topic>`                                      | Sends them back to the topic once the cause is fixed; its own consumer group remembers how far it got, so nothing is resent twice |
+| `outbox replay --schema <inventory\|checkout> [--from <position>]` | Republishes history from the outbox, which keeps every event, in order                                                            |
+| `catalog rebuild`                                                  | Empties the read model and replays every inventory event into it                                                                  |
+
+Replays are safe by construction: consumers apply an event only if its aggregate version is newer than what they hold.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test and the k6 load test against it, and keeps the load-test summary as an artifact.

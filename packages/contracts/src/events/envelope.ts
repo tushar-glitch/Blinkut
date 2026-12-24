@@ -25,3 +25,6 @@ export function eventEnvelopeSchema<TType extends string, TPayload extends z.Zod
     payload,
   });
 }
+
+// Poison messages a consumer could never handle are parked here, with headers saying why.
+export const deadLetterTopicOf = (topic: string) => `${topic}.dlq`;

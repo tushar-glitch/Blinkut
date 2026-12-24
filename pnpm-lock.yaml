@@ -344,9 +344,15 @@ importers:
 
   apps/ops-mcp:
     dependencies:
+      '@blinkut/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@blinkut/platform':
         specifier: workspace:*
         version: link:../../packages/platform
+      '@confluentinc/kafka-javascript':
+        specifier: 1.11.1
+        version: 1.11.1
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)

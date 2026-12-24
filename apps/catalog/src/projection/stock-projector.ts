@@ -1,6 +1,6 @@
 import { inventoryEventSchema, type InventoryEvent } from '@blinkut/contracts';
 import { runWithCorrelation } from '@blinkut/platform';
-import { histogram } from '@blinkut/service-kit';
+import { histogram, PoisonMessageError } from '@blinkut/service-kit';
 import { Injectable, Logger } from '@nestjs/common';
 import { StoreProductsCache } from '../catalog/store-products-cache.js';
 import { StockProjection } from './stock-projection.js';
@@ -37,11 +37,7 @@ export class StockProjector {
 
   async handle(value: Buffer | null): Promise<void> {
     const event = parseEvent(value);
-    if (!event) {
-      // ponytail: skipped and logged; route to a dead-letter topic once one exists.
-      this.logger.error('dropping unreadable inventory event');
-      return;
-    }
+    if (!event) throw new PoisonMessageError('not a valid inventory event');
     const changed = await runWithCorrelation(
       { correlationId: event.correlationId, causationId: event.eventId },
       () => this.projection.apply(event),

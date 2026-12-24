@@ -1,5 +1,6 @@
 import { orderEventSchema, type OrderEvent } from '@blinkut/contracts';
 import { runWithCorrelation } from '@blinkut/platform';
+import { PoisonMessageError } from '@blinkut/service-kit';
 import { Injectable, Logger } from '@nestjs/common';
 import { ReservationService } from './reservation.service.js';
 
@@ -24,10 +25,7 @@ export class OrderSagaHandler {
 
   async handle(value: Buffer | null): Promise<void> {
     const event = parseEvent(value);
-    if (!event) {
-      this.logger.error('dropping unreadable order event');
-      return;
-    }
+    if (!event) throw new PoisonMessageError('not a valid order event');
     await runWithCorrelation(
       { correlationId: event.correlationId, causationId: event.eventId },
       () => this.apply(event),

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { InventoryEvent } from '@blinkut/contracts';
+import { PoisonMessageError } from '@blinkut/service-kit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
 import type { StoreProductsCache } from '../catalog/store-products-cache.js';
@@ -64,11 +65,15 @@ describe('StockProjection', () => {
     expect(await rowOf(storeId)).toEqual({ available: 4, version: 3 });
   });
 
-  it('skips messages that are not valid inventory events instead of failing', async () => {
+  it('marks messages that are not valid inventory events as poison, for the dead-letter topic', async () => {
     const projector = new StockProjector(projection, noCache);
-    await expect(projector.handle(Buffer.from('{not json'))).resolves.toBeUndefined();
-    await expect(projector.handle(Buffer.from('{"eventType":"x"}'))).resolves.toBeUndefined();
-    await expect(projector.handle(null)).resolves.toBeUndefined();
+    await expect(projector.handle(Buffer.from('{not json'))).rejects.toBeInstanceOf(
+      PoisonMessageError,
+    );
+    await expect(projector.handle(Buffer.from('{"eventType":"x"}'))).rejects.toBeInstanceOf(
+      PoisonMessageError,
+    );
+    await expect(projector.handle(null)).rejects.toBeInstanceOf(PoisonMessageError);
   });
 
   it('projects a valid message', async () => {

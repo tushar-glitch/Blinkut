@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { OrderEvent } from '@blinkut/contracts';
+import { PoisonMessageError } from '@blinkut/service-kit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestDatabase, type TestDatabase } from '../testing/postgres.js';
 import { OrderSagaHandler } from './order-saga.handler.js';
@@ -100,7 +101,7 @@ describe('OrderSagaHandler', () => {
     expect(await stockOf(ref.storeId)).toEqual({ available: 3, reserved: 0 });
   });
 
-  it('drops messages that are not order events', async () => {
-    await expect(saga.handle(Buffer.from('nope'))).resolves.toBeUndefined();
+  it('marks messages that are not order events as poison', async () => {
+    await expect(saga.handle(Buffer.from('nope'))).rejects.toBeInstanceOf(PoisonMessageError);
   });
 });
