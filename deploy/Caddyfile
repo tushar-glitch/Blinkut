@@ -37,6 +37,9 @@
 	handle /api/payments/* {
 		import service checkout 3003
 	}
+	handle /grafana* {
+		reverse_proxy grafana:3000
+	}
 	handle /health {
 		respond "ok" 200
 	}

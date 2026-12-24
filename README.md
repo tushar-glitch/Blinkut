@@ -78,7 +78,7 @@ pnpm --filter @blinkut/payment-mock start  # http://localhost:3004
 ### Running the whole system
 
 ```sh
-docker compose --profile app up -d --build   # all services behind Caddy on http://localhost:8080
+docker compose --profile app up -d --build   # all services behind Caddy on http://localhost:8080, Grafana at /grafana/
 node scripts/smoke.mjs                       # end-to-end check through the public API
 ```
 
@@ -219,6 +219,8 @@ Every service serves Prometheus metrics at `/metrics` (not routed by the gateway
 | `events_consumed_total{group,outcome}`, `event_handle_duration_seconds{group}`       | Consumer throughput, failures and handling time                                |
 | `catalog_projection_lag_seconds`                                                     | Read-model freshness: inventory change to catalog                              |
 | `order_events_total{event,reason}`                                                   | Orders placed, confirmed, failed (by reason) and refunded                      |
+
+Prometheus (`deploy/prometheus/prometheus.yml`) scrapes every replica of every service, found through Docker's DNS. Grafana is provisioned with the **Blinkut flash sale** dashboard (`deploy/grafana/dashboards/flash-sale.json`) and served read-only at `/grafana/` through the gateway (`GRAFANA_ADMIN_PASSWORD` for editing). Its rows: RED per service and route; reserve outcomes, waiting room and orders; outbox backlog age, catalog freshness and event throughput. Under a local 200 req/s run the catalog's p95 projection lag was about 2 s.
 
 Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog.
 
