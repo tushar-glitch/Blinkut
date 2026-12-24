@@ -6,9 +6,18 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { from, lastValueFrom, type Observable } from 'rxjs';
+import { counter, gauge } from './metrics.js';
 import { ProblemException } from './problem.js';
 
+const waitingGauge = gauge('admission_waiting', 'Requests waiting in the waiting room', ['queue']);
+const activeGauge = gauge('admission_active', 'Requests being worked on', ['queue']);
+const shedCounter = counter('admission_shed_total', 'Requests turned away with 429', [
+  'queue',
+  'reason',
+]);
+
 export interface AdmissionOptions {
+  name: string;
   // Requests worked on at once: sized to what the database pool can actually serve.
   maxActive: number;
   // Requests allowed to wait for a slot; beyond this they are turned away immediately.
@@ -31,11 +40,23 @@ export class AdmissionQueue {
 
   async run<T>(work: () => Promise<T>): Promise<T> {
     await this.enter();
+    this.report();
     try {
       return await work();
     } finally {
       this.leave();
+      this.report();
     }
+  }
+
+  private report(): void {
+    activeGauge.labels(this.options.name).set(this.active);
+    waitingGauge.labels(this.options.name).set(this.waiting.length);
+  }
+
+  private shed(reason: 'full' | 'timeout'): ProblemException {
+    shedCounter.labels(this.options.name, reason).inc();
+    return overloaded();
   }
 
   private enter(): Promise<void> {
@@ -43,16 +64,18 @@ export class AdmissionQueue {
       this.active++;
       return Promise.resolve();
     }
-    if (this.waiting.length >= this.options.maxWaiting) return Promise.reject(overloaded());
+    if (this.waiting.length >= this.options.maxWaiting) return Promise.reject(this.shed('full'));
     return new Promise((resolve, reject) => {
       const entry = {
         admit: resolve,
         timer: setTimeout(() => {
           this.waiting.splice(this.waiting.indexOf(entry), 1);
-          reject(overloaded());
+          this.report();
+          reject(this.shed('timeout'));
         }, this.options.maxWaitMs),
       };
       this.waiting.push(entry);
+      this.report();
     });
   }
 

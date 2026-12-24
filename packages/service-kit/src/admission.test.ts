@@ -12,7 +12,12 @@ function deferred() {
 
 describe('AdmissionQueue', () => {
   it('runs up to maxActive at once, queues up to maxWaiting, turns the rest away', async () => {
-    const queue = new AdmissionQueue({ maxActive: 2, maxWaiting: 1, maxWaitMs: 5000 });
+    const queue = new AdmissionQueue({
+      name: 'test',
+      maxActive: 2,
+      maxWaiting: 1,
+      maxWaitMs: 5000,
+    });
     const gate = deferred();
     const started: number[] = [];
     const task = (id: number) => () => {
@@ -36,7 +41,7 @@ describe('AdmissionQueue', () => {
   });
 
   it('turns a waiter away once it has waited too long, and frees its place', async () => {
-    const queue = new AdmissionQueue({ maxActive: 1, maxWaiting: 1, maxWaitMs: 20 });
+    const queue = new AdmissionQueue({ name: 'test', maxActive: 1, maxWaiting: 1, maxWaitMs: 20 });
     const gate = deferred();
     const busy = queue.run(() => gate.promise);
 
@@ -48,7 +53,7 @@ describe('AdmissionQueue', () => {
   });
 
   it('releases the slot when the work throws', async () => {
-    const queue = new AdmissionQueue({ maxActive: 1, maxWaiting: 0, maxWaitMs: 20 });
+    const queue = new AdmissionQueue({ name: 'test', maxActive: 1, maxWaiting: 0, maxWaitMs: 20 });
     await expect(queue.run(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
     expect(await queue.run(() => Promise.resolve('ok'))).toBe('ok');
   });

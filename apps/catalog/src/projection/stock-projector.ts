@@ -1,10 +1,19 @@
 import { inventoryEventSchema, type InventoryEvent } from '@blinkut/contracts';
 import { runWithCorrelation } from '@blinkut/platform';
+import { histogram } from '@blinkut/service-kit';
 import { Injectable, Logger } from '@nestjs/common';
 import { StoreProductsCache } from '../catalog/store-products-cache.js';
 import { StockProjection } from './stock-projection.js';
 
 export const PROJECTOR_GROUP_ID = 'catalog-stock-projector';
+
+// From the inventory change to the catalog showing it: the read model's freshness.
+const projectionLag = histogram(
+  'catalog_projection_lag_seconds',
+  'Time from an inventory change to its projection',
+  [],
+  [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30],
+);
 
 function parseEvent(value: Buffer | null): InventoryEvent | null {
   try {
@@ -37,6 +46,9 @@ export class StockProjector {
       { correlationId: event.correlationId, causationId: event.eventId },
       () => this.projection.apply(event),
     );
-    if (changed) await this.cache.invalidate(event.payload.storeId);
+    if (changed) {
+      await this.cache.invalidate(event.payload.storeId);
+      projectionLag.observe((Date.now() - Date.parse(event.occurredAt)) / 1000);
+    }
   }
 }

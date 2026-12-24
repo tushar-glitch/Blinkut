@@ -1,5 +1,6 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { INVENTORY_EVENTS_TOPIC, inventoryAggregateId } from '@blinkut/contracts';
+import { counter } from '@blinkut/service-kit';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
@@ -8,6 +9,12 @@ import type { InventoryDatabase, ReleaseReason, ReservationStatus } from '../dat
 import { inventoryEvent } from '../events/inventory-event.js';
 import { appendToOutbox } from '../events/outbox.js';
 import { StockGate } from './stock-gate.js';
+
+const reservations = counter(
+  'reservations_total',
+  'Reserve requests, by outcome and what answered',
+  ['outcome', 'answered_by'],
+);
 
 export interface ReserveCommand {
   storeId: string;
@@ -68,7 +75,10 @@ export class ReservationService {
   async reserve(command: ReserveCommand): Promise<ReserveResult> {
     const { storeId, productId, userId, quantity } = command;
     const key = inventoryAggregateId(storeId, productId);
-    if (!this.gate.admits(key, quantity)) return { outcome: 'SOLD_OUT' };
+    if (!this.gate.admits(key, quantity)) {
+      reservations.labels('SOLD_OUT', 'gate').inc();
+      return { outcome: 'SOLD_OUT' };
+    }
 
     const reservationId = randomUUIDv7();
     // Version, stock and expiry come from the database; the statement overwrites these placeholders.
@@ -123,9 +133,16 @@ export class ReservationService {
     });
 
     const row = rows[0];
-    if (row?.expires_at) return { outcome: 'RESERVED', reservationId, expiresAt: row.expires_at };
-    if (row?.current_available == null) return { outcome: 'NOT_FOUND' };
+    if (row?.expires_at) {
+      reservations.labels('RESERVED', 'database').inc();
+      return { outcome: 'RESERVED', reservationId, expiresAt: row.expires_at };
+    }
+    if (row?.current_available == null) {
+      reservations.labels('NOT_FOUND', 'database').inc();
+      return { outcome: 'NOT_FOUND' };
+    }
     this.gate.remember(key, row.current_available);
+    reservations.labels('SOLD_OUT', 'database').inc();
     return { outcome: 'SOLD_OUT' };
   }
 

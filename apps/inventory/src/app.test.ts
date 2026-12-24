@@ -43,9 +43,10 @@ describe('inventory app', () => {
   });
 
   it('echoes a safe correlation id and stamps it on request logs', async () => {
+    // Not /health: health checks are left out of request logs.
     const res = await app.inject({
       method: 'GET',
-      url: '/health',
+      url: '/nope',
       headers: { 'x-correlation-id': 'corr-abc' },
     });
     expect(res.headers['x-correlation-id']).toBe('corr-abc');
@@ -71,5 +72,15 @@ describe('inventory app', () => {
   it('hides the eval hook unless it is enabled', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/eval/setup', payload: {} });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('exposes Prometheus metrics, including request durations by route', async () => {
+    await app.inject({ method: 'GET', url: '/nope' });
+    const res = await app.inject({ method: 'GET', url: '/metrics' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain(
+      'http_server_request_duration_seconds_count{method="GET",route="unmatched",status_code="404"}',
+    );
+    expect(res.body).toContain('process_cpu_seconds_total');
   });
 });

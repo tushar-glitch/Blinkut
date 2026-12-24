@@ -6,6 +6,7 @@ export * from './health.controller.js';
 export * from './http-app.js';
 export * from './internal-token.guard.js';
 export * from './kafka.js';
+export * from './metrics.js';
 export * from './nest-logger.js';
 export * from './outbox.js';
 export * from './poller.js';

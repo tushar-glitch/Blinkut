@@ -49,6 +49,7 @@ export class AppModule {
         {
           provide: ADMISSION_QUEUE,
           useValue: new AdmissionQueue({
+            name: 'reserve',
             maxActive: config.RESERVE_MAX_ACTIVE,
             maxWaiting: config.RESERVE_MAX_WAITING,
             maxWaitMs: config.RESERVE_MAX_WAIT_MS,

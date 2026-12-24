@@ -2,9 +2,20 @@ import type { KafkaJS } from '@confluentinc/kafka-javascript';
 import { Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { sql, type ColumnType, type Kysely } from 'kysely';
 import { createKafka } from './kafka.js';
+import { counter, gauge } from './metrics.js';
 import { Poller } from './poller.js';
 
 const BATCH_SIZE = 500;
+
+const publishedEvents = counter('outbox_events_published_total', 'Outbox events published', [
+  'schema',
+]);
+// How far publishing is behind: the age of the oldest event still waiting.
+const backlogAge = gauge(
+  'outbox_oldest_unpublished_seconds',
+  'Age of the oldest unpublished outbox event',
+  ['schema'],
+);
 // Partitions bound consumer parallelism; changing the count later remaps keys, so start generous.
 const TOPIC_PARTITIONS = 12;
 
@@ -107,7 +118,16 @@ export class OutboxRelay<DB> implements OnApplicationBootstrap, OnApplicationShu
       published = await this.publishBatch();
       total += published;
     } while (published === BATCH_SIZE && !this.poller.stopping);
+    await this.measureBacklog();
     return total;
+  }
+
+  private async measureBacklog(): Promise<void> {
+    const { rows } = await sql<{ age: number | null }>`
+      SELECT extract(epoch FROM now() - min(created_at))::float AS age
+      FROM ${sql.id(this.options.schema, 'outbox')} WHERE published_at IS NULL
+    `.execute(this.options.db);
+    backlogAge.labels(this.options.schema).set(rows[0]?.age ?? 0);
   }
 
   private publishBatch(): Promise<number> {
@@ -145,6 +165,7 @@ export class OutboxRelay<DB> implements OnApplicationBootstrap, OnApplicationShu
       await sql`
         UPDATE ${outbox} SET published_at = now() WHERE position = ANY(${positions}::bigint[])
       `.execute(trx);
+      publishedEvents.labels(this.options.schema).inc(rows.length);
       return rows.length;
     });
   }

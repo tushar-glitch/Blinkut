@@ -10,6 +10,7 @@ import { Logger, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LogController } from 'fastify';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { httpRequestDuration, metricsRegistry } from './metrics.js';
 import { NestPinoLogger } from './nest-logger.js';
 
 // Every request runs inside a correlation context taken from (or minted for) x-correlation-id.
@@ -32,11 +33,27 @@ export function createHttpApp(
     runWithCorrelation({ correlationId: req.id }, done);
   });
 
-  adapter.getInstance().addHook('onResponse', (req, reply, done) => {
+  const instance = adapter.getInstance();
+
+  instance.get('/metrics', async (_req, reply) => {
+    void reply.type(metricsRegistry.contentType);
+    return metricsRegistry.metrics();
+  });
+
+  instance.addHook('onResponse', (req, reply, done) => {
+    // The route template, never the raw URL, so ids in paths cannot explode label cardinality.
+    const route = req.routeOptions.url ?? 'unmatched';
+    if (route === '/metrics' || route === '/health') {
+      done();
+      return;
+    }
+    httpRequestDuration
+      .labels(req.method, route, String(reply.statusCode))
+      .observe(reply.elapsedTime / 1000);
     req.log.info(
       {
         method: req.method,
-        route: req.routeOptions.url ?? req.url,
+        route,
         statusCode: reply.statusCode,
         responseTimeMs: Math.round(reply.elapsedTime * 10) / 10,
       },

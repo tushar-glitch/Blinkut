@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { ORDER_EVENTS_TOPIC, orderEventSchema, type OrderEvent } from '@blinkut/contracts';
 import { currentCorrelation } from '@blinkut/platform';
+import { counter } from '@blinkut/service-kit';
 import type { Transaction } from 'kysely';
 import type { CheckoutDatabase, OrderRow } from '../database/schema.js';
 
@@ -10,6 +11,11 @@ type ExtraPayload<T extends OrderEventType> = Omit<
   EventOf<T>['payload'],
   'orderId' | 'userId' | 'reservationId'
 >;
+
+const orderEvents = counter('order_events_total', 'Order state changes, by event and reason', [
+  'event',
+  'reason',
+]);
 
 // Writes the event for the order's state at `order.version`, in the transaction that produced it.
 export async function appendOrderEvent<T extends OrderEventType>(
@@ -49,4 +55,6 @@ export async function appendOrderEvent<T extends OrderEventType>(
       envelope: JSON.stringify(event),
     })
     .execute();
+  // Counted when written; the rare rolled-back transaction makes this a slight over-count.
+  orderEvents.labels(eventType, 'reason' in event.payload ? event.payload.reason : '').inc();
 }

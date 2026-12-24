@@ -1,6 +1,18 @@
 import { Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import type { KafkaJS } from '@confluentinc/kafka-javascript';
 import { createKafka } from './kafka.js';
+import { counter, histogram } from './metrics.js';
+
+const consumed = counter('events_consumed_total', 'Events handled, by consumer group and outcome', [
+  'group',
+  'outcome',
+]);
+const handleDuration = histogram(
+  'event_handle_duration_seconds',
+  'Time to handle one event',
+  ['group'],
+  [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1],
+);
 
 export interface EventConsumerOptions {
   brokers: string[];
@@ -30,11 +42,16 @@ export class EventConsumer implements OnApplicationBootstrap, OnApplicationShutd
     await this.consumer.run({
       partitionsConsumedConcurrently: 4,
       eachMessage: async ({ message }) => {
+        const stop = handleDuration.labels(this.options.groupId).startTimer();
         try {
           await this.options.handle(message.value);
+          consumed.labels(this.options.groupId, 'ok').inc();
         } catch (error) {
+          consumed.labels(this.options.groupId, 'error').inc();
           this.logger.error(error);
           throw error;
+        } finally {
+          stop();
         }
       },
     });

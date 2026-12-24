@@ -5,7 +5,10 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
+import { counter } from './metrics.js';
 import { ProblemException } from './problem.js';
+
+const limited = counter('rate_limited_total', 'Requests over a rate limit', ['limiter']);
 import type { Redis } from './redis.js';
 
 // Counts a caller's requests in a fixed window, atomically, and reports how long the window has left.
@@ -36,7 +39,9 @@ export class RateLimiter {
         keys: [`ratelimit:${this.options.name}:${caller}`],
         arguments: [String(this.options.windowMs)],
       })) as [number, number];
-      return count > this.options.limit ? Math.max(1, Math.ceil(ttlMs / 1000)) : null;
+      if (count <= this.options.limit) return null;
+      limited.labels(this.options.name).inc();
+      return Math.max(1, Math.ceil(ttlMs / 1000));
     } catch (error) {
       this.logger.warn(`rate limiter unavailable, allowing request: ${String(error)}`);
       return null;

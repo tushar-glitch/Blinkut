@@ -205,6 +205,23 @@ The order, to its owner only (404 otherwise).
 
 Stands in for a real gateway so the saga meets real-world failure modes. `POST /v1/payments` (`x-internal-token`, idempotent per `order_id`) returns a `PENDING` payment that settles after `SETTLE_DELAY_MIN_MS`..`SETTLE_DELAY_MAX_MS`, failing with probability `PAYMENT_FAILURE_RATE`. The outcome is sent to `WEBHOOK_URL` as `payment.succeeded` / `payment.failed`, signed with `WEBHOOK_SECRET` (`X-Signature: t=..,v1=..`) and retried with backoff on any non-2xx. With probability `WEBHOOK_DROP_RATE` the webhook is never sent (the payment still settles, so the merchant must ask `GET /v1/payments/:id`), and with `WEBHOOK_DUPLICATE_RATE` it is sent twice with the same event id. `POST /v1/payments/:id/refund` refunds a settled payment and reports `payment.refunded`. State is in memory.
 
+## Observability
+
+Every service serves Prometheus metrics at `/metrics` (not routed by the gateway):
+
+| Metric                                                                               | What it answers                                                                |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `http_server_request_duration_seconds{method,route,status_code}`                     | RED per route: rate, errors (by status) and latency buckets                    |
+| `reservations_total{outcome,answered_by}`                                            | Reserve outcomes, and how many the sold-out gate answered without the database |
+| `admission_active`, `admission_waiting`, `admission_shed_total{reason}`              | Waiting-room occupancy and what was shed                                       |
+| `rate_limited_total{limiter}`                                                        | Requests over a per-user limit                                                 |
+| `outbox_events_published_total{schema}`, `outbox_oldest_unpublished_seconds{schema}` | Event throughput, and how far publishing is behind                             |
+| `events_consumed_total{group,outcome}`, `event_handle_duration_seconds{group}`       | Consumer throughput, failures and handling time                                |
+| `catalog_projection_lag_seconds`                                                     | Read-model freshness: inventory change to catalog                              |
+| `order_events_total{event,reason}`                                                   | Orders placed, confirmed, failed (by reason) and refunded                      |
+
+Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test and the k6 load test against it, and keeps the load-test summary as an artifact.
