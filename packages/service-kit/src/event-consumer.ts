@@ -4,6 +4,7 @@ import type { KafkaJS } from '@confluentinc/kafka-javascript';
 import { Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import { createKafka } from './kafka.js';
 import { counter, histogram } from './metrics.js';
+import { TOPIC_PARTITIONS } from './outbox.js';
 
 const consumed = counter('events_consumed_total', 'Events handled, by consumer group and outcome', [
   'group',
@@ -58,7 +59,12 @@ export class EventConsumer implements OnApplicationBootstrap, OnApplicationShutd
     await admin.connect();
     try {
       await admin.createTopics({
-        topics: [{ topic: deadLetterTopicOf(this.options.topic), numPartitions: 1 }],
+        // The source topic too: on a fresh broker the consumer can start before any producer, and
+        // subscribing to a topic that does not exist yet leaves the group dead.
+        topics: [
+          { topic: this.options.topic, numPartitions: TOPIC_PARTITIONS },
+          { topic: deadLetterTopicOf(this.options.topic), numPartitions: 1 },
+        ],
       });
     } finally {
       await admin.disconnect();

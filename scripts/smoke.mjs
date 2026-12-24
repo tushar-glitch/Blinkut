@@ -19,7 +19,11 @@ async function call(method, path, { token, body, headers } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : undefined };
+  return {
+    status: res.status,
+    retryAfter: Number(res.headers.get('retry-after') ?? 1),
+    body: text ? JSON.parse(text) : undefined,
+  };
 }
 
 async function until(label, check, timeoutMs = 30_000) {
@@ -49,14 +53,18 @@ assert(
 );
 const { users } = setup.body;
 
-const reserves = await Promise.all(
-  users.map((user) =>
-    call('POST', '/api/cart/reserve', {
+// 429 means the waiting room shed the request (likely on a cold service): retry as a client would.
+async function reserve(user) {
+  for (;;) {
+    const res = await call('POST', '/api/cart/reserve', {
       token: user.token,
       body: { store_id: storeId, product_id: productId, qty: 1 },
-    }).then((res) => ({ user, res })),
-  ),
-);
+    });
+    if (res.status !== 429) return { user, res };
+    await new Promise((resolve) => setTimeout(resolve, 1000 * res.retryAfter));
+  }
+}
+const reserves = await Promise.all(users.map(reserve));
 const winners = reserves.filter(({ res }) => res.status === 201);
 const soldOut = reserves.filter(({ res }) => res.status === 409);
 assert(winners.length === STOCK, `exactly ${STOCK} reservations succeeded (no oversell)`);

@@ -17,7 +17,7 @@ const backlogAge = gauge(
   ['schema'],
 );
 // Partitions bound consumer parallelism; changing the count later remaps keys, so start generous.
-const TOPIC_PARTITIONS = 12;
+export const TOPIC_PARTITIONS = 12;
 
 export interface OutboxTable {
   position: ColumnType<string, never, never>;
