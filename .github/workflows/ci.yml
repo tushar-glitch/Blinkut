@@ -22,6 +22,11 @@ jobs:
       - run: pnpm format:check
       # Testcontainers starts Postgres, Redpanda and Redis on the runner's Docker.
       - run: pnpm test
+      - name: Helm chart
+        run: |
+          docker run --rm -v "$PWD/deploy/helm:/charts" alpine/helm:4.3.3 lint /charts/blinkut
+          docker run --rm -v "$PWD/deploy/helm:/charts" alpine/helm:4.3.3 template sale /charts/blinkut \
+            | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -
 
   # The whole system in containers, driven only through its public API.
   system:

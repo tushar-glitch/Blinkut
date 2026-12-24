@@ -307,6 +307,18 @@ Consumers split failures by kind. A transient one (the database is down) is retr
 
 Replays are safe by construction: consumers apply an event only if its aggregate version is newer than what they hold.
 
+### Kubernetes (Helm)
+
+`deploy/helm/blinkut` deploys the five services: per service a Deployment (non-root, `/health` readiness and liveness probes, Prometheus scrape annotations, migrations as an init container), a Service and, for inventory, catalog and checkout, a CPU HorizontalPodAutoscaler. An Ingress carries only the public routes, as Caddy does in compose; `/internal` and `/metrics` stay inside the cluster, and `evalEnabled=false` drops the test hooks. Secrets go in one Secret (or `existingSecret`); a change rolls the pods. The mock provider keeps payments in memory, so it runs as exactly one replica. Postgres, Redis and Redpanda are not in the chart: point `secrets.DATABASE_URL` and `infrastructure.*` at managed services or their own charts.
+
+```sh
+docker build --build-arg APP=inventory -t <registry>/blinkut-inventory:<tag> .   # likewise for each service
+helm install sale deploy/helm/blinkut --set image.registry=<registry> --set image.tag=<tag> \
+  --set secrets.JWT_SECRET=... --set ingress.host=sale.example.com
+```
+
+CI lints the chart and validates the rendered manifests against the Kubernetes schemas (kubeconform).
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push and pull request: install, build, typecheck, lint, format check and the full test suite (Testcontainers on the runner's Docker); then it starts the whole system with `docker compose --profile app up --wait`, runs the smoke test, the k6 load test (300 req/s for 30 s) and the chaos test against it, and keeps the load-test summary as an artifact. The runner shares 4 vCPUs between every container and k6, so CI gates oversell, unaccounted units and errors strictly but latency only loosely (p95 < 3 s); the latency target is measured on the deployment.

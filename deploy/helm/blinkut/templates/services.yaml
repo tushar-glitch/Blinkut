@@ -1,0 +1,81 @@
+{{- range $name, $svc := .Values.services }}
+{{- $ctx := dict "name" $name "root" $ }}
+{{- $image := printf "%s/blinkut-%s:%s" $.Values.image.registry $name $.Values.image.tag }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  labels: {{- include "blinkut.labels" $ctx | nindent 4 }}
+spec:
+  {{- if not $svc.autoscaling.enabled }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "blinkut.labels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "blinkut.labels" $ctx | nindent 8 }}
+      annotations:
+        checksum/secrets: {{ toJson $.Values.secrets | sha256sum }}
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '{{ $svc.port }}'
+        prometheus.io/path: /metrics
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      {{- if $svc.migrate }}
+      initContainers:
+        - name: migrate
+          image: {{ $image }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [node, dist/database/migrate.js]
+          envFrom: [{ secretRef: { name: {{ include "blinkut.secretName" $ }} } }]
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $image }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: {{ $svc.port }} }]
+          envFrom: [{ secretRef: { name: {{ include "blinkut.secretName" $ }} } }]
+          env:
+            - { name: PORT, value: '{{ $svc.port }}' }
+            - { name: LOG_LEVEL, value: {{ $.Values.logLevel | quote }} }
+            - { name: KAFKA_BROKERS, value: {{ $.Values.infrastructure.kafkaBrokers | quote }} }
+            {{- range $key, $value := $svc.env }}
+            - { name: {{ $key }}, value: {{ tpl $value $ | quote }} }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources: {{- toYaml $svc.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  labels: {{- include "blinkut.labels" $ctx | nindent 4 }}
+spec:
+  selector: {{- include "blinkut.labels" $ctx | nindent 4 }}
+  ports: [{ name: http, port: {{ $svc.port }}, targetPort: http }]
+{{- if $svc.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  labels: {{- include "blinkut.labels" $ctx | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $.Release.Name }}-{{ $name }} }
+  minReplicas: {{ $svc.autoscaling.minReplicas }}
+  maxReplicas: {{ $svc.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ $svc.autoscaling.cpu }} } }
+{{- end }}
+{{- end }}

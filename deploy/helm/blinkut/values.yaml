@@ -1,0 +1,82 @@
+# Images come from `docker build --build-arg APP=<service> -t <registry>/blinkut-<service>:<tag> .`
+image:
+  registry: ghcr.io/tushar-glitch
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# Postgres, Redis and Redpanda/Kafka are run separately (managed services, or their own charts).
+infrastructure:
+  kafkaBrokers: redpanda:9092
+  redisUrl: redis://redis-master:6379
+
+# Put in a Secret. Set existingSecret to use one you manage instead (same keys).
+existingSecret: ''
+secrets:
+  DATABASE_URL: postgres://blinkut:blinkut@postgres:5432/blinkut
+  JWT_SECRET: change-me
+  INTERNAL_API_TOKEN: change-me
+  PROVIDER_API_KEY: change-me
+  WEBHOOK_SECRET: whsec_aiopen_r2_test
+
+logLevel: info
+# The /api/eval test hooks: seed stock and mint tokens. Off in a real sale.
+evalEnabled: true
+
+ingress:
+  enabled: true
+  className: ''
+  host: ''
+  annotations: {}
+
+# Env values are rendered with tpl, so they can name other releases' services.
+services:
+  inventory:
+    port: 3001
+    replicas: 2
+    migrate: true
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 8, cpu: 70 }
+    resources: { requests: { cpu: 250m, memory: 256Mi }, limits: { memory: 512Mi } }
+    paths: [/api/cart, /api/eval]
+    env:
+      REDIS_URL: '{{ .Values.infrastructure.redisUrl }}'
+      EVAL_ENABLED: '{{ .Values.evalEnabled }}'
+  catalog:
+    port: 3002
+    replicas: 2
+    migrate: true
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, cpu: 70 }
+    resources: { requests: { cpu: 200m, memory: 192Mi }, limits: { memory: 384Mi } }
+    paths: [/api/stores, /api/products]
+    env:
+      REDIS_URL: '{{ .Values.infrastructure.redisUrl }}'
+  checkout:
+    port: 3003
+    replicas: 2
+    migrate: true
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 8, cpu: 70 }
+    resources: { requests: { cpu: 200m, memory: 192Mi }, limits: { memory: 384Mi } }
+    paths: [/api/checkout, /api/orders, /api/payments]
+    env:
+      INVENTORY_URL: 'http://{{ .Release.Name }}-inventory:3001'
+      PAYMENT_PROVIDER_URL: 'http://{{ .Release.Name }}-payment-mock:3004'
+  notification:
+    port: 3005
+    replicas: 2
+    migrate: true
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
+    paths: []
+    env: {}
+  payment-mock:
+    port: 3004
+    # Keeps payments in memory: exactly one replica.
+    replicas: 1
+    migrate: false
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } }
+    paths: []
+    env:
+      WEBHOOK_URL: 'http://{{ .Release.Name }}-checkout:3003/api/payments/webhook'
+      PAYMENT_FAILURE_RATE: '0.1'
+      WEBHOOK_DROP_RATE: '0.05'
+      WEBHOOK_DUPLICATE_RATE: '0.1'
