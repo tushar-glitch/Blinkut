@@ -6,6 +6,7 @@ import {
   eventsByCorrelation,
   flashSaleHealth,
   orderTrace,
+  restockSuggestions,
   stockStatus,
   stuckWork,
 } from './tools.js';
@@ -95,6 +96,33 @@ export function createOpsServer(db: pg.Pool, prometheus: Prometheus): McpServer 
       },
     },
     ({ older_than_seconds }) => safely(() => stuckWork(db, older_than_seconds)),
+  );
+
+  server.registerTool(
+    'restock_suggestions',
+    {
+      title: 'Restock suggestions',
+      description:
+        'Store-products that will run out within cover_hours at the rate they sold over the last window_hours, with how many units to send. Most urgent first.',
+      inputSchema: {
+        store_id: z.string().min(1).optional().describe('Only this store'),
+        window_hours: z.number().positive().max(168).default(24).describe('Sales history to use'),
+        cover_hours: z
+          .number()
+          .positive()
+          .max(168)
+          .default(24)
+          .describe('Stock to cover, in hours of sales'),
+      },
+    },
+    ({ store_id, window_hours, cover_hours }) =>
+      safely(() =>
+        restockSuggestions(db, {
+          storeId: store_id,
+          windowHours: window_hours,
+          coverHours: cover_hours,
+        }),
+      ),
   );
 
   return server;

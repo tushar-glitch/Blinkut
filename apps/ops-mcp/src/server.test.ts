@@ -120,6 +120,7 @@ describe('ops MCP server', () => {
       'flash_sale_health',
       'order_trace',
       'promql_query',
+      'restock_suggestions',
       'stock_status',
       'stuck_work',
     ]);
@@ -160,6 +161,28 @@ describe('ops MCP server', () => {
     };
     expect(stuck.unpaid_orders.map((o) => o.id)).toEqual([orderId]);
     expect(stuck.holds_about_to_lapse).toHaveLength(1);
+  });
+
+  it('suggests restocking only what will run out within the cover', async () => {
+    await admin.query(
+      `INSERT INTO inventory.stock_items (store_id, product_id, available, unit_price_minor, updated_at)
+       VALUES ('s2', 'hot', 3, 100, now()), ('s2', 'slow', 100, 100, now())`,
+    );
+    await admin.query(
+      `INSERT INTO inventory.reservations (id, store_id, product_id, user_id, quantity, status, order_id, expires_at)
+       SELECT gen_random_uuid(), 's2', product, 'u1', units, 'CONFIRMED', gen_random_uuid(), now()
+       FROM (VALUES ('hot', 4), ('hot', 4), ('hot', 4), ('slow', 2)) AS sold(product, units)`,
+    );
+
+    const { body } = await call('restock_suggestions', { store_id: 's2' });
+
+    // 12 sold in 24 h is 0.5 an hour: 3 left lasts 6 h, and 24 h of cover needs 9 more.
+    expect(body).toMatchObject({
+      suggestions: [
+        { product_id: 'hot', sold: 12, sold_per_hour: 0.5, hours_left: 6, suggested_quantity: 9 },
+      ],
+    });
+    expect((body as { suggestions: unknown[] }).suggestions).toHaveLength(1);
   });
 
   it('cannot write, whatever it is asked', async () => {

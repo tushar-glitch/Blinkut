@@ -242,16 +242,17 @@ Routes are labelled by template, never by raw URL. Logs are one JSON line per re
 
 `apps/ops-mcp` is a Model Context Protocol server (stdio) that lets an AI assistant operate the sale with read-only tools. Its database sessions are read-only and time-boxed (`default_transaction_read_only`, 5 s statement timeout), so nothing an assistant asks can change state.
 
-| Tool                    | Answers                                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `flash_sale_health`     | Up, req/s, 5xx ratio and p95 per service; reserve outcomes; shedding; outbox backlog; catalog lag; plain-language findings |
-| `promql_query`          | Any instant PromQL query                                                                                                   |
-| `stock_status`          | One product's ledger: available/reserved, reservations by status, latest events                                            |
-| `order_trace`           | One order end to end: state, payment, its reservation and every event both services wrote                                  |
-| `events_by_correlation` | Every event one request caused, across both outboxes                                                                       |
-| `stuck_work`            | Unpaid orders past an age, refunds owed, holds about to lapse, unpublished events                                          |
+| Tool                    | Answers                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `flash_sale_health`     | Up, req/s, 5xx ratio and p95 per service; reserve outcomes; shedding; outbox backlog; catalog lag; plain-language findings                 |
+| `promql_query`          | Any instant PromQL query                                                                                                                   |
+| `stock_status`          | One product's ledger: available/reserved, reservations by status, latest events                                                            |
+| `order_trace`           | One order end to end: state, payment, its reservation and every event both services wrote                                                  |
+| `events_by_correlation` | Every event one request caused, across both outboxes                                                                                       |
+| `stuck_work`            | Unpaid orders past an age, refunds owed, holds about to lapse, unpublished events                                                          |
+| `restock_suggestions`   | Store-products that run out within `cover_hours` at the rate they sold over `window_hours`, with how many units to send, most urgent first |
 
-With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL` and `PROMETHEUS_URL`. Ask, for example, "why is order … still pending?" or "is the sale healthy?".
+With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL` and `PROMETHEUS_URL`. Ask, for example, "why is order … still pending?", "is the sale healthy?" or "what should blr-001 restock before tonight?".
 
 ### Dead letters and replay
 

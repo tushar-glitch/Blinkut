@@ -193,3 +193,37 @@ export async function stuckWork(db: pg.Pool, olderThanSeconds: number) {
     unpublished_events: outbox.rows,
   };
 }
+
+// What to send to which store before it runs dry: confirmed sales over the window give a demand
+// rate, and any store-product whose stock covers less than `coverHours` of it gets a suggested
+// quantity that tops it up to `coverHours`. Most urgent (fewest hours left) first.
+// ponytail: a flat average over the window; weight recent hours or forecast by time of day if
+// suggestions lag a ramping sale.
+export async function restockSuggestions(
+  db: pg.Pool,
+  {
+    storeId,
+    windowHours,
+    coverHours,
+  }: { storeId?: string; windowHours: number; coverHours: number },
+) {
+  const { rows } = await db.query<Record<string, unknown>>(
+    `WITH sales AS (
+       SELECT store_id, product_id, sum(quantity)::int AS sold
+       FROM inventory.reservations
+       WHERE status = 'CONFIRMED' AND updated_at > now() - make_interval(hours => $1)
+       GROUP BY store_id, product_id
+     )
+     SELECT s.store_id, s.product_id, s.available, s.reserved, sales.sold,
+            round(sales.sold::numeric / $1, 2)::float AS sold_per_hour,
+            round(s.available * $1::numeric / sales.sold, 1)::float AS hours_left,
+            ceil(sales.sold::numeric * $2 / $1)::int - s.available AS suggested_quantity
+     FROM sales JOIN inventory.stock_items s USING (store_id, product_id)
+     WHERE ($3::text IS NULL OR s.store_id = $3)
+       AND s.available < sales.sold::numeric * $2 / $1
+     ORDER BY hours_left, sold_per_hour DESC
+     LIMIT 50`,
+    [windowHours, coverHours, storeId ?? null],
+  );
+  return { window_hours: windowHours, cover_hours: coverHours, suggestions: rows };
+}
