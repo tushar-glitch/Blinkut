@@ -39,6 +39,7 @@ GRAFANA_ADMIN_PASSWORD=$(secret)
 # The evaluator's test hooks and webhook secret, as the brief specifies.
 EVAL_ENABLED=true
 WEBHOOK_SECRET=whsec_aiopen_r2_test
+LOG_LEVEL=warn
 ENV
   chmod 600 .env
 fi
