@@ -1,0 +1,14 @@
+# Production overrides for a single VM: the gateway on 80/443 with automatic HTTPS for
+# SITE_ADDRESS, and certificates kept across restarts. Used by deploy/oracle/setup.sh.
+services:
+  caddy:
+    ports:
+      - 80:80
+      - 443:443
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  caddy-data:

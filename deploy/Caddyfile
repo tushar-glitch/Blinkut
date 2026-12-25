@@ -1,4 +1,5 @@
-# The single public entry point. Routes the public API to its service; /internal is never exposed.
+# The single public entry point. SITE_ADDRESS (default :80, plain HTTP) set to a hostname turns on
+# automatic HTTPS. Routes the public API to its service; /internal is never exposed.
 # Upstreams are looked up in Docker's DNS every few seconds, so `docker compose up --scale
 # inventory=3` spreads load over every replica, least-busy first.
 
@@ -18,7 +19,7 @@
 	}
 }
 
-:80 {
+{$SITE_ADDRESS::80} {
 	handle /api/eval/* {
 		import service inventory 3001
 	}

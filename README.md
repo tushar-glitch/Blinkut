@@ -307,6 +307,18 @@ Consumers split failures by kind. A transient one (the database is down) is retr
 
 Replays are safe by construction: consumers apply an event only if its aggregate version is newer than what they hold.
 
+### Deploying to a VM (Oracle Always Free)
+
+The whole compose stack runs on one Oracle Always Free Ampere A1 VM (arm64, up to 4 OCPU / 24 GB), which never sleeps or expires. On a fresh Ubuntu 24.04 VM with ports 80 and 443 open in its subnet's security list:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tushar-glitch/Blinkut/master/deploy/oracle/setup.sh | bash
+```
+
+It installs Docker, opens 80/443 in the VM's own firewall (Oracle's images block them), clones the repo, generates secrets once into `.env` (the webhook secret stays the brief's), and starts everything with `deploy/oracle/compose.prod.yml`: Caddy on 80/443 with a Let's Encrypt certificate for `<ip>.sslip.io`, so HTTPS works without owning a domain (set `SITE_ADDRESS` in `.env` to use one). Re-running it deploys the latest `master`.
+
+The **Load test deployment** workflow (Actions tab, run manually with the public URL) runs the smoke test and k6 from a GitHub runner, so the numbers do not depend on a home connection, and keeps the summary as an artifact.
+
 ### Kubernetes (Helm)
 
 `deploy/helm/blinkut` deploys the five services: per service a Deployment (non-root, `/health` readiness and liveness probes, Prometheus scrape annotations, migrations as an init container), a Service and, for inventory, catalog and checkout, a CPU HorizontalPodAutoscaler. An Ingress carries only the public routes, as Caddy does in compose; `/internal` and `/metrics` stay inside the cluster, and `evalEnabled=false` drops the test hooks. Secrets go in one Secret (or `existingSecret`); a change rolls the pods. The mock provider keeps payments in memory, so it runs as exactly one replica. Postgres, Redis and Redpanda are not in the chart: point `secrets.DATABASE_URL` and `infrastructure.*` at managed services or their own charts.

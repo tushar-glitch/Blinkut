@@ -1,0 +1,50 @@
+name: Load test deployment
+
+# Run from the Actions tab against a live deployment, so the numbers do not depend on a home
+# connection. The summary is kept as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Public base URL, e.g. https://1-2-3-4.sslip.io
+        required: true
+      rate:
+        description: Reserve requests per second
+        default: '1000'
+      duration:
+        description: How long to fire
+        default: 30s
+      stock:
+        description: Units seeded
+        default: '500'
+      p95_ms:
+        description: p95 threshold in ms
+        default: '500'
+
+jobs:
+  k6:
+    runs-on: ubuntu-24.04
+    env:
+      BASE_URL: ${{ inputs.base_url }}
+      RATE: ${{ inputs.rate }}
+      DURATION: ${{ inputs.duration }}
+      STOCK: ${{ inputs.stock }}
+      P95_MS: ${{ inputs.p95_ms }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Smoke test
+        run: node scripts/smoke.mjs "$BASE_URL"
+      - name: k6
+        run: |
+          mkdir -p loadtest/results
+          docker run --rm -v "$PWD/loadtest:/loadtest" -w /loadtest \
+            -e BASE_URL -e RATE -e DURATION -e STOCK -e P95_MS grafana/k6:2.4.0 run flash-sale.js
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: deployment-load-test
+          path: loadtest/results/summary.json
+          if-no-files-found: ignore
