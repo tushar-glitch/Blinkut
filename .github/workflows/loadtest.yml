@@ -39,7 +39,7 @@ jobs:
         run: node scripts/smoke.mjs "$BASE_URL"
       - name: k6
         run: |
-          mkdir -p loadtest/results
+          mkdir -p loadtest/results && chmod 777 loadtest/results
           docker run --rm -v "$PWD/loadtest:/loadtest" -w /loadtest \
             -e BASE_URL -e RATE -e DURATION -e STOCK -e P95_MS grafana/k6:2.4.0 run flash-sale.js
       # An annotation is readable from the public API without signing in.

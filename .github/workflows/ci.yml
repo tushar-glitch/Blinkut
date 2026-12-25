@@ -43,7 +43,7 @@ jobs:
       # bound; correctness (oversell, unaccounted units, errors) is gated strictly.
       - name: Load test (k6)
         run: |
-          mkdir -p loadtest/results
+          mkdir -p loadtest/results && chmod 777 loadtest/results
           docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadtest \
             -e BASE_URL=http://caddy -e RATE=300 -e DURATION=30s -e STOCK=500 -e P95_MS=3000 \
             grafana/k6:2.4.0 run flash-sale.js
