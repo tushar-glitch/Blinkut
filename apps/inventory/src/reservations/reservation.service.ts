@@ -1,5 +1,9 @@
 import { randomUUIDv7 } from 'node:crypto';
-import { INVENTORY_EVENTS_TOPIC, inventoryAggregateId } from '@blinkut/contracts';
+import {
+  INVENTORY_EVENTS_TOPIC,
+  inventoryAggregateId,
+  type InventoryEvent,
+} from '@blinkut/contracts';
 import { counter } from '@blinkut/service-kit';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
@@ -7,7 +11,6 @@ import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { DATABASE, type InventoryDb } from '../database/database.js';
 import type { InventoryDatabase, ReleaseReason, ReservationStatus } from '../database/schema.js';
 import { inventoryEvent } from '../events/inventory-event.js';
-import { appendToOutbox } from '../events/outbox.js';
 import { StockGate } from './stock-gate.js';
 
 const reservations = counter(
@@ -207,13 +210,14 @@ export class ReservationService {
         .executeTakeFirst();
       if (!reservation) return 'SKIPPED';
 
-      const stock = await this.adjustStock(trx, reservation, 0);
-      await appendToOutbox(
+      await this.moveStock(
         trx,
-        inventoryEvent('inventory.reservation-confirmed', stock.version, {
+        reservation,
+        0,
+        inventoryEvent('inventory.reservation-confirmed', 0, {
           storeId: reservation.store_id,
           productId: reservation.product_id,
-          stock: { available: stock.available, reserved: stock.reserved },
+          stock: { available: 0, reserved: 0 },
           reservationId,
           orderId,
           quantity: reservation.quantity,
@@ -295,13 +299,14 @@ export class ReservationService {
     reservation: ReservationRef,
     reason: ReleaseReason,
   ): Promise<void> {
-    const stock = await this.adjustStock(trx, reservation, reservation.quantity);
-    await appendToOutbox(
+    await this.moveStock(
       trx,
-      inventoryEvent('inventory.reservation-released', stock.version, {
+      reservation,
+      reservation.quantity,
+      inventoryEvent('inventory.reservation-released', 0, {
         storeId: reservation.store_id,
         productId: reservation.product_id,
-        stock: { available: stock.available, reserved: stock.reserved },
+        stock: { available: 0, reserved: 0 },
         reservationId: reservation.id,
         quantity: reservation.quantity,
         reason,
@@ -309,23 +314,34 @@ export class ReservationService {
     );
   }
 
-  // Takes the units out of reserved; those returned to stock go back to available.
-  private adjustStock(
+  // Takes the units out of reserved (those returned to stock go back to available) and records the
+  // event in one statement, as the last one before commit: the hot row stays locked only for that
+  // round trip and the commit, not for further statements. The event's version and stock come from
+  // the update, overwriting the placeholders.
+  private async moveStock(
     trx: Transaction<InventoryDatabase>,
     reservation: ReservationRef,
     returnedToAvailable: number,
-  ) {
-    return trx
-      .updateTable('stock_items')
-      .set((eb) => ({
-        available: eb('available', '+', returnedToAvailable),
-        reserved: eb('reserved', '-', reservation.quantity),
-        version: eb('version', '+', 1),
-        updated_at: sql<Date>`now()`,
-      }))
-      .where('store_id', '=', reservation.store_id)
-      .where('product_id', '=', reservation.product_id)
-      .returning(['available', 'reserved', 'version'])
-      .executeTakeFirstOrThrow();
+    event: InventoryEvent,
+  ): Promise<void> {
+    const { rows } = await sql`
+      WITH stock AS (
+        UPDATE inventory.stock_items
+        SET available = available + ${returnedToAvailable},
+            reserved = reserved - ${reservation.quantity},
+            version = version + 1, updated_at = now()
+        WHERE store_id = ${reservation.store_id} AND product_id = ${reservation.product_id}
+        RETURNING available, reserved, version
+      )
+      INSERT INTO inventory.outbox (event_id, topic, message_key, aggregate_version, event_type, envelope)
+      SELECT ${event.eventId}, ${INVENTORY_EVENTS_TOPIC}, ${event.aggregateId}, stock.version, ${event.eventType},
+             ${JSON.stringify(event)}::jsonb
+               || jsonb_build_object('aggregateVersion', stock.version)
+               || jsonb_build_object('payload', ${JSON.stringify(event.payload)}::jsonb || jsonb_build_object(
+                    'stock', jsonb_build_object('available', stock.available, 'reserved', stock.reserved)))
+      FROM stock
+      RETURNING 1
+    `.execute(trx);
+    if (rows.length === 0) throw new Error(`no stock row for ${event.aggregateId}`);
   }
 }
