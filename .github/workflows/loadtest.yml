@@ -42,6 +42,10 @@ jobs:
           mkdir -p loadtest/results
           docker run --rm -v "$PWD/loadtest:/loadtest" -w /loadtest \
             -e BASE_URL -e RATE -e DURATION -e STOCK -e P95_MS grafana/k6:2.4.0 run flash-sale.js
+      # An annotation is readable from the public API without signing in.
+      - if: always()
+        run: |
+          [ -f loadtest/results/summary.json ] && echo "::notice title=k6 report::$(jq -c .report loadtest/results/summary.json)" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with:
