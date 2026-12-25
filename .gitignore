@@ -12,3 +12,7 @@ coverage/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+.secrets/
+*.key
+*.pem
