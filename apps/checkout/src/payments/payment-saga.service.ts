@@ -42,7 +42,8 @@ export class PaymentSaga {
   async onWebhook(
     eventId: string,
     orderId: string,
-    report: ProviderReport,
+    // A provider that does not name the payment refers to the one this order already has.
+    report: Omit<ProviderReport, 'id'> & { id?: string | undefined },
   ): Promise<WebhookOutcome> {
     const outcome = await this.db.transaction().execute(async (trx): Promise<WebhookOutcome> => {
       const fresh = await trx
@@ -53,7 +54,10 @@ export class PaymentSaga {
       if (fresh.numInsertedOrUpdatedRows === 0n) return 'DUPLICATE';
       const order = await this.lock(trx, orderId);
       if (!order) return 'UNKNOWN_ORDER';
-      await this.applyPayment(trx, order, report);
+      await this.applyPayment(trx, order, {
+        id: report.id ?? order.payment_id ?? eventId,
+        status: report.status,
+      });
       return 'APPLIED';
     });
     if (outcome === 'APPLIED') await this.refundIfOwed(orderId);
