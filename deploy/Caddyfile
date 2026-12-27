@@ -50,6 +50,11 @@
 	handle /health {
 		respond "ok" 200
 	}
+	# A landing answer for the bare URL, pointing at what there is to see.
+	handle / {
+		header Content-Type application/json
+		respond `{"service":"Blinkut flash sale","health":"/health","catalog":"/api/stores/:storeId/products","openapi":"/docs/openapi.json","asyncapi":"/docs/asyncapi.json","dashboard":"/grafana/","source":"https://github.com/tushar-glitch/Blinkut"}` 200
+	}
 	handle {
 		respond 404
 	}
