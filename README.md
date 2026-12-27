@@ -359,7 +359,31 @@ docker run --rm --network blinkut_default -v "$PWD/loadtest:/loadtest" -w /loadt
 
 409 and 429 are correct answers during a sale, so only other statuses count as errors. Oversell is judged on inventory's own ledger after the run (`GET /api/eval/inventory/:storeId/:productId`, eval-only, read in one snapshot): sold plus still-reserved units must not exceed the seeded stock, and available + reserved + sold must equal it exactly. Counting won reservations would be wrong: a failed payment legitimately puts its unit back on sale. The run fails on any oversold or unaccounted unit or an error rate of 1% or more. Latency is always reported but gated only when `P95_MS` is set (reserve p95 below it, checkout below twice it): the brief sets no latency target, and what p95 can be depends on the machine and the distance to it. It prints RPS, p95/p99 overall and per endpoint, error rate and oversell, and writes `loadtest/results/summary.json`.
 
-On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 units): **0 oversold, 0 unaccounted, 0.04% errors**; p95 is CPU-bound there (about 4.8 s for reserve, most of it spent queued), which is what the deployed run measures properly.
+### Results on the deployment
+
+The **Load test deployment** workflow fired at the live deployment (one Oracle Always Free VM: 4 Ampere cores, 24 GB, Mumbai) from a GitHub-hosted runner, at the defaults: 1000 reserve req/s requested for 30 s, 500 units, 1000 buyers ([run](https://github.com/tushar-glitch/Blinkut/actions/runs/52084680390), commit `971c8aa`):
+
+| Metric                               | Result                                                                   |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| Requests per second (achieved)       | 797                                                                      |
+| Oversold units                       | **0**                                                                    |
+| Unaccounted units                    | **0** (available + reserved + sold = 500)                                |
+| Error rate                           | **0%**                                                                   |
+| Reservations won / orders placed     | 558 / 558 (more than 500 because failed payments put units back on sale) |
+| Answers: sold out (409) / shed (429) | 24,901 / 1,344                                                           |
+| p95 overall / reserve / checkout     | 1,480 ms / 1,386 ms / 3,573 ms                                           |
+| p99 overall                          | 2,323 ms                                                                 |
+
+Reading them:
+
+- **Correctness held at full pressure**: one product at one store, about 800 buyers a second, and not a unit oversold or lost.
+- **Latency is set by the box, not the design.** The whole system (Postgres, Redpanda, Redis, Caddy with TLS, six Node services, Prometheus, Grafana, Loki) shares four cores, and during the five to eight seconds the stock sells out they run at 95 to 100% (plus about 9% steal). Requests queue for CPU then; once the product is sold out, answers take a few milliseconds. The runner is also far from Mumbai, roughly 200 ms per round trip, and new HTTPS connections pay several.
+- **The 429s are the waiting room working**: at the peak, reserves beyond what the box can serve within 1 s are turned away with Retry-After instead of piling up.
+- **Achieved rate** is below the 1000 asked for because k6 runs out of virtual users while responses are slow at the peak.
+
+The same test from a machine in India (about 140 ms away) gave 818 req/s, no 429s, reserve p95 306 ms and checkout p95 3.4 s. Every service runs as several replicas behind the gateway, so the next step up is more machines, not different code; see "What breaks first at 10x" for where it would go first.
+
+On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 units): **0 oversold, 0 unaccounted, 0.04% errors**; p95 is CPU-bound there too.
 
 ### Chaos test
 
@@ -369,7 +393,7 @@ A local run: 304 reservations won, 193 orders placed, settled to 174 `CONFIRMED`
 
 ## Status
 
-Every service the brief asks for is built and tested: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability and the ops copilot. Next: deployment and the load test against it.
+Every service the brief asks for is built, tested and deployed: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability with logs and metrics, and the ops copilot. The load test passes against the deployment. Next: the walkthrough notes (consistency model, hardest race, broker choice, what breaks first at 10x).
 
 ## Requirements
 
