@@ -10,6 +10,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createReadOnlyPool } from './database.js';
+import { Loki } from './loki.js';
 import { Prometheus } from './prometheus.js';
 import { createOpsServer } from './server.js';
 
@@ -37,6 +38,8 @@ describe('ops MCP server', () => {
   let admin: pg.Pool;
   let readOnly: pg.Pool;
   let prometheus: Server;
+  let loki: Server;
+  const lokiQueries: URLSearchParams[] = [];
   let client: Client;
   const orderId = randomUUID();
   const reservationId = randomUUID();
@@ -80,7 +83,21 @@ describe('ops MCP server', () => {
 
     // A Prometheus that reports one healthy service and one with a stuck outbox.
     prometheus = createServer((req, res) => {
-      const query = new URL(req.url ?? '', 'http://x').searchParams.get('query') ?? '';
+      const url = new URL(req.url ?? '', 'http://x');
+      const query = url.searchParams.get('query') ?? '';
+      if (url.pathname.endsWith('query_range')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            status: 'success',
+            data: {
+              resultType: 'matrix',
+              result: [{ metric: { job: 'checkout' }, values: [[1798228980, '0.4']] }],
+            },
+          }),
+        );
+        return;
+      }
       const result = query.includes('outbox_oldest_unpublished_seconds')
         ? [{ metric: { schema: 'inventory' }, value: [0, '42'] }]
         : query.startsWith('min by (job) (up)')
@@ -92,7 +109,29 @@ describe('ops MCP server', () => {
     await new Promise<void>((ready) => prometheus.listen(0, '127.0.0.1', ready));
     const port = (prometheus.address() as AddressInfo).port;
 
-    const server = createOpsServer(readOnly, new Prometheus(`http://127.0.0.1:${String(port)}`));
+    // A Loki holding one checkout error line, or one count per minute for metric queries.
+    loki = createServer((req, res) => {
+      const params = new URL(req.url ?? '', 'http://x').searchParams;
+      lokiQueries.push(params);
+      const result = (params.get('query') ?? '').startsWith('sum by')
+        ? [{ metric: { service: 'checkout', level: 'error' }, values: [[1798228980, '37']] }]
+        : [
+            {
+              stream: { service: 'checkout', level: 'error' },
+              values: [['1798228980000000000', '{"level":"error","msg":"payment request failed"}']],
+            },
+          ];
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ status: 'success', data: { resultType: 'streams', result } }));
+    });
+    await new Promise<void>((ready) => loki.listen(0, '127.0.0.1', ready));
+    const lokiPort = (loki.address() as AddressInfo).port;
+
+    const server = createOpsServer(
+      readOnly,
+      new Prometheus(`http://127.0.0.1:${String(port)}`),
+      new Loki(`http://127.0.0.1:${String(lokiPort)}`),
+    );
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '1.0.0' });
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -102,6 +141,7 @@ describe('ops MCP server', () => {
     await client.close();
     await Promise.all([admin.end(), readOnly.end()]);
     await new Promise((done) => prometheus.close(done));
+    await new Promise((done) => loki.close(done));
   });
 
   async function call(name: string, args: Record<string, unknown> = {}) {
@@ -118,9 +158,12 @@ describe('ops MCP server', () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       'events_by_correlation',
       'flash_sale_health',
+      'log_counts',
       'order_trace',
       'promql_query',
+      'promql_range',
       'restock_suggestions',
+      'search_logs',
       'stock_status',
       'stuck_work',
     ]);
@@ -193,5 +236,50 @@ describe('ops MCP server', () => {
     const { isError, body } = await call('promql_query', { query: 'up' });
     expect(isError).toBe(false);
     expect(body).toEqual([]);
+  });
+
+  it('runs a PromQL range query over a past window', async () => {
+    const { body } = await call('promql_range', {
+      query: 'rate(x[1m])',
+      end: '2026-12-25T20:05:00+05:30',
+      minutes: 10,
+    });
+    expect(body).toEqual([
+      { labels: { job: 'checkout' }, points: [['2026-12-25T20:03:00.000Z', 0.4]] },
+    ]);
+  });
+
+  it('searches logs by service, level and text over a window', async () => {
+    const { body } = await call('search_logs', {
+      service: 'checkout',
+      level: 'error',
+      text: 'corr-1',
+      end: '2026-12-25T20:05:00+05:30',
+      minutes: 5,
+    });
+    expect(body).toEqual([
+      {
+        time: '2026-12-25T20:03:00.000Z',
+        service: 'checkout',
+        line: { level: 'error', msg: 'payment request failed' },
+      },
+    ]);
+    const params = lokiQueries.at(-1);
+    expect(params?.get('query')).toBe('{service="checkout", level="error"} |= "corr-1"');
+    expect(params?.get('end')).toBe(String(Date.parse('2026-12-25T20:05:00+05:30') * 1_000_000));
+  });
+
+  it('counts log lines per service and level', async () => {
+    const { body } = await call('log_counts', { level: 'error' });
+    expect(body).toEqual([
+      {
+        service: 'checkout',
+        level: 'error',
+        points: [['2026-12-25T20:03:00.000Z', 37]],
+      },
+    ]);
+    expect(lokiQueries.at(-1)?.get('query')).toBe(
+      'sum by (service, level) (count_over_time({service=~".+", level="error"} [60s]))',
+    );
   });
 });

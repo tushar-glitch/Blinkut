@@ -50,7 +50,9 @@ export function createHttpApp(
     httpRequestDuration
       .labels(req.method, route, String(reply.statusCode))
       .observe(reply.elapsedTime / 1000);
-    req.log.info(
+    // Failures and shedding stay visible even when the service only logs warnings and up.
+    const level = reply.statusCode >= 500 ? 'error' : reply.statusCode === 429 ? 'warn' : 'info';
+    req.log[level](
       {
         method: req.method,
         route,

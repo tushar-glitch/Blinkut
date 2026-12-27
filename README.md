@@ -274,7 +274,9 @@ Every service serves Prometheus metrics at `/metrics` (not routed by the gateway
 
 Prometheus (`deploy/prometheus/prometheus.yml`) scrapes every replica of every service, found through Docker's DNS. Grafana is provisioned with the **Blinkut flash sale** dashboard (`deploy/grafana/dashboards/flash-sale.json`) and served read-only at `/grafana/` through the gateway (`GRAFANA_ADMIN_PASSWORD` for editing). Its rows: RED per service and route; reserve outcomes, waiting room and orders; outbox backlog age, catalog freshness and event throughput. Under a local 200 req/s run the catalog's p95 projection lag was about 2 s.
 
-Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog.
+Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog. A request that failed (5xx) is logged at `error` and one that was shed (429) at `warn`, so with `LOG_LEVEL=warn` (as on the deployment, where a line per successful request costs CPU at the peak) every failure is still recorded.
+
+Grafana Alloy (`deploy/alloy/config.alloy`) ships every container's output to Loki (`deploy/loki/loki.yml`, kept 7 days), labelled by `service` and `level`. Grafana has Loki as a data source next to Prometheus, and the ops copilot searches it.
 
 ### Ops copilot (MCP)
 
@@ -283,14 +285,23 @@ Routes are labelled by template, never by raw URL. Logs are one JSON line per re
 | Tool                    | Answers                                                                                                                                    |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `flash_sale_health`     | Up, req/s, 5xx ratio and p95 per service; reserve outcomes; shedding; outbox backlog; catalog lag; plain-language findings                 |
-| `promql_query`          | Any instant PromQL query                                                                                                                   |
+| `promql_query`          | Any instant PromQL query, now or at a past `time`                                                                                          |
+| `promql_range`          | A PromQL query over a window, one point per step: how a metric moved around an incident                                                    |
+| `log_counts`            | Log lines per service and level per step: when an error spike started and where                                                            |
+| `search_logs`           | Log lines by service, level and text (for example a correlation id) in a window, newest first                                              |
 | `stock_status`          | One product's ledger: available/reserved, reservations by status, latest events                                                            |
 | `order_trace`           | One order end to end: state, payment, its reservation and every event both services wrote                                                  |
 | `events_by_correlation` | Every event one request caused, across both outboxes                                                                                       |
 | `stuck_work`            | Unpaid orders past an age, refunds owed, holds about to lapse, unpublished events                                                          |
 | `restock_suggestions`   | Store-products that run out within `cover_hours` at the rate they sold over `window_hours`, with how many units to send, most urgent first |
 
-With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL` and `PROMETHEUS_URL`. Ask, for example, "why is order … still pending?", "is the sale healthy?" or "what should blr-001 restock before tonight?".
+There is no model inside: the assistant that connects brings its own (Claude Code, Claude Desktop or any MCP client), and the server only exposes facts. With the stack running and the package built, Claude Code picks it up from `.mcp.json`; any MCP client can run `node apps/ops-mcp/dist/main.js` with `DATABASE_URL`, `PROMETHEUS_URL` and `LOKI_URL`. Ask, for example, "why did checkout errors spike at 20:03?" (it reads `log_counts` and `promql_range` around 20:03, then `search_logs` for that minute), "why is order … still pending?", "is the sale healthy?" or "what should blr-001 restock before tonight?".
+
+Against the deployment, forward the three ports over SSH (they listen only on the VM's loopback) and keep `.mcp.json` as it is:
+
+```sh
+ssh -i <key> -N -L 5432:localhost:5432 -L 9090:localhost:9090 -L 3100:localhost:3100 ubuntu@<vm-ip>
+```
 
 ### Dead letters and replay
 
