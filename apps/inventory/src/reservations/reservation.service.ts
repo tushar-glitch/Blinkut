@@ -63,6 +63,10 @@ interface ReservationRef {
   quantity: number;
 }
 
+// A CTE that turns off the WAL flush wait for the single statement it is part of, which is its own
+// transaction. Referencing it (EXISTS) makes sure it runs before the hot row is touched.
+const ASYNC_COMMIT = sql`commit_mode AS (SELECT set_config('synchronous_commit', 'off', true))`;
+
 @Injectable()
 export class ReservationService {
   private readonly logger = new Logger(ReservationService.name);
@@ -101,18 +105,18 @@ export class ReservationService {
     // is the oversell guard: concurrent writers queue on the row lock and Postgres re-checks
     // `available >= quantity` against the committed row. The inserts only run if it matched.
     //
-    // The commit does not wait for the WAL flush, so the hot row's lock is not held for a disk
-    // sync. A database crash can lose the last fraction of a second of reservations together with
-    // their events and stock decrements: those units simply become available again, which can
-    // never oversell. Confirmations, releases and orders stay fully durable.
-    const { rows } = await this.db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL synchronous_commit = off`.execute(trx);
-      return sql<ReserveRow>`
-      WITH stock AS (
+    // It also runs as its own transaction, committed inside the server, so no client round trip
+    // happens while the lock is held. The commit does not wait for the WAL flush either: a
+    // database crash can lose the last fraction of a second of reservations together with their
+    // events and stock decrements, and those units simply become available again, which can never
+    // oversell. Confirmations, releases and orders stay fully durable.
+    const { rows } = await sql<ReserveRow>`
+      WITH ${ASYNC_COMMIT}, stock AS (
         UPDATE inventory.stock_items
         SET available = available - ${quantity}, reserved = reserved + ${quantity},
             version = version + 1, updated_at = now()
         WHERE store_id = ${storeId} AND product_id = ${productId} AND available >= ${quantity}
+          AND EXISTS (SELECT FROM commit_mode)
         RETURNING available, reserved, version
       ), reservation AS (
         INSERT INTO inventory.reservations (id, store_id, product_id, user_id, quantity, status, expires_at)
@@ -134,8 +138,7 @@ export class ReservationService {
              (SELECT available FROM inventory.stock_items
               WHERE store_id = ${storeId} AND product_id = ${productId}) AS current_available
       FROM (SELECT) AS one LEFT JOIN reservation ON true
-    `.execute(trx);
-    });
+    `.execute(this.db);
 
     const row = rows[0];
     if (row?.expires_at) {
@@ -241,32 +244,23 @@ export class ReservationService {
     return due.length;
   }
 
-  private settle(reservation: ReservationRef & { order_id: string }): Promise<void> {
-    return this.db.transaction().execute(async (trx) => {
-      await sql`SET LOCAL synchronous_commit = off`.execute(trx);
-      // Claiming the flag first makes a concurrent settle of the same reservation a no-op.
-      const claimed = await trx
-        .updateTable('reservations')
-        .set({ stock_settled: true })
-        .where('id', '=', reservation.id)
-        .where('stock_settled', '=', false)
-        .returning('id')
-        .executeTakeFirst();
-      if (!claimed) return;
-      await this.moveStock(
-        trx,
-        reservation,
-        0,
-        inventoryEvent('inventory.reservation-confirmed', 0, {
-          storeId: reservation.store_id,
-          productId: reservation.product_id,
-          stock: { available: 0, reserved: 0 },
-          reservationId: reservation.id,
-          orderId: reservation.order_id,
-          quantity: reservation.quantity,
-        }),
-      );
-    });
+  // One asynchronously committed statement. Claiming the flag in it makes a concurrent settle of
+  // the same reservation a no-op.
+  private async settle(reservation: ReservationRef & { order_id: string }): Promise<void> {
+    await this.moveStock(
+      this.db,
+      reservation,
+      0,
+      inventoryEvent('inventory.reservation-confirmed', 0, {
+        storeId: reservation.store_id,
+        productId: reservation.product_id,
+        stock: { available: 0, reserved: 0 },
+        reservationId: reservation.id,
+        orderId: reservation.order_id,
+        quantity: reservation.quantity,
+      }),
+      { settle: true },
+    );
   }
 
   async release(
@@ -359,20 +353,31 @@ export class ReservationService {
   // Takes the units out of reserved (those returned to stock go back to available) and records the
   // event in one statement, as the last one before commit: the hot row stays locked only for that
   // round trip and the commit, not for further statements. The event's version and stock come from
-  // the update, overwriting the placeholders.
+  // the update, overwriting the placeholders. With `settle`, the statement is its own
+  // asynchronously committed transaction and only moves stock if it claims the confirmation.
   private async moveStock(
-    trx: Transaction<InventoryDatabase>,
+    executor: InventoryDb | Transaction<InventoryDatabase>,
     reservation: ReservationRef,
     returnedToAvailable: number,
     event: InventoryEvent,
+    { settle = false } = {},
   ): Promise<void> {
     const { rows } = await sql`
-      WITH stock AS (
+      WITH ${
+        settle
+          ? sql`${ASYNC_COMMIT}, claimed AS (
+        UPDATE inventory.reservations SET stock_settled = true
+        WHERE id = ${reservation.id} AND NOT stock_settled
+        RETURNING id
+      ), `
+          : sql``
+      } stock AS (
         UPDATE inventory.stock_items
         SET available = available + ${returnedToAvailable},
             reserved = reserved - ${reservation.quantity},
             version = version + 1, updated_at = now()
         WHERE store_id = ${reservation.store_id} AND product_id = ${reservation.product_id}
+          ${settle ? sql`AND EXISTS (SELECT FROM claimed) AND EXISTS (SELECT FROM commit_mode)` : sql``}
         RETURNING available, reserved, version
       )
       INSERT INTO inventory.outbox (event_id, topic, message_key, aggregate_version, event_type, envelope)
@@ -383,7 +388,7 @@ export class ReservationService {
                     'stock', jsonb_build_object('available', stock.available, 'reserved', stock.reserved)))
       FROM stock
       RETURNING 1
-    `.execute(trx);
-    if (rows.length === 0) throw new Error(`no stock row for ${event.aggregateId}`);
+    `.execute(executor);
+    if (rows.length === 0 && !settle) throw new Error(`no stock row for ${event.aggregateId}`);
   }
 }
