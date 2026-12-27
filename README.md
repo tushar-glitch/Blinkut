@@ -450,9 +450,44 @@ Measured on the deployment, in order:
 5. **The waiting room is per process.** Each replica admits its own share, which is fine with the gateway's least-connections balancing. A strict global queue would move into Redis.
 6. **The mock payment provider** keeps state in memory and runs as one replica, but a real provider would replace it.
 
-## Status
+## Test logins
 
-Every service the brief asks for is built, tested and deployed: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability with logs and metrics, and the ops copilot. The load test passes against the deployment. The walkthrough notes cover the consistency model, the hardest race, the broker choice and what breaks first at 10x.
+There are no fixed accounts. Buyers are minted by the test hook, which seeds stock and returns one signed token per buyer (valid an hour):
+
+```sh
+curl -s -X POST https://155-248-249-12.sslip.io/api/eval/setup -H 'content-type: application/json' \
+  -d '{"store_id":"blr-001","product_id":"demo-1","stock":5,"users":2}'
+# {"users":[{"id":"…","token":"…"},…]}  then: -H "authorization: Bearer <token>"
+```
+
+Grafana is open read-only at `/grafana/`; editing needs the admin password from the VM's `.env`. Each service lists its settings in `apps/<service>/.env.example`.
+
+## Feature status
+
+| Area                                                                                  | Status                                                        |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Catalog read model (CQRS) with Redis cache and invalidation                           | Done, live                                                    |
+| Inventory: reserve, hold, confirm, release, TTL, zero oversell                        | Done, live; proven by tests, k6 and the chaos test            |
+| Checkout saga with idempotency, mock provider, signed webhooks, compensation, refunds | Done, live                                                    |
+| Outbox, idempotent consumers, per-product ordering, replay                            | Done, live                                                    |
+| Notification worker                                                                   | Done, live                                                    |
+| Rate limit, waiting room, backpressure; catalog independent of inventory              | Done, live                                                    |
+| k6 load test on the deployment                                                        | Done; results above                                           |
+| Structured, correlated logs (Loki), RED metrics, Grafana dashboard                    | Done, live                                                    |
+| AI ops copilot (MCP) over logs, metrics and the databases                             | Done; runs locally, against the deployment over an SSH tunnel |
+| Chaos test (G1), dead-letter queue and replay tool (G2)                               | Done; chaos runs in CI                                        |
+| Bonus: nearest-store fulfilment, restock suggestions                                  | Done, live                                                    |
+| Bonus: Helm chart                                                                     | Done; validated in CI, not running on a cluster               |
+
+Next, with more time: serve the copilot over HTTPS from the deployment, split a hot product's stock across several rows, and give each service its own Postgres instance.
+
+## AI usage log
+
+An AI coding agent (Claude Code) did most of the engineering on this project; the author directed it.
+
+- **The author:** set the requirements and constraints (TypeScript and NestJS, free-tier only, latest stable versions, small phased commits, minimal comments), approved the plan and each phase, chose between the options the agent presented (for example Oracle Always Free for hosting, an MCP server rather than a hosted model, and tuning performance rather than accepting the first load-test numbers), ran the GitHub load tests and created the cloud VM.
+- **The agent:** proposed the architecture and stack, wrote the services, SQL, tests, CI, Helm chart, deployment scripts and docs, deployed to the VM, and diagnosed and fixed the load-test bottlenecks (Postgres lock waits on the hot stock row, CPU saturation) on the live system.
+- **Afterwards:** the author went through the codebase to understand it before submitting.
 
 ## Requirements
 
