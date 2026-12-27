@@ -2,6 +2,17 @@
 
 Backend for a festival-night flash sale across Blinkut's dark stores: a burst of buyers competing for a limited stock of hot products.
 
+## Live deployment
+
+|                                |                                                                                        |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| API                            | `https://155-248-249-12.sslip.io/api` (for example `GET /api/stores/blr-001/products`) |
+| Health                         | `https://155-248-249-12.sslip.io/health`                                               |
+| Dashboard (Grafana, read-only) | `https://155-248-249-12.sslip.io/grafana/`                                             |
+| API and event documents        | `https://155-248-249-12.sslip.io/docs/openapi.json`, `/docs/asyncapi.json`             |
+
+The test hooks are on (`POST /api/eval/setup`), and the webhook secret is `whsec_aiopen_r2_test`. Smoke test from anywhere: `node scripts/smoke.mjs https://155-248-249-12.sslip.io`.
+
 ## Goals
 
 - **Zero oversell** under heavy concurrency.
