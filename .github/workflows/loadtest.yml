@@ -18,8 +18,8 @@ on:
         description: Units seeded
         default: '500'
       p95_ms:
-        description: p95 threshold in ms
-        default: '500'
+        description: Fail if p95 reaches this many ms (empty reports p95 without gating on it)
+        default: ''
 
 jobs:
   k6:

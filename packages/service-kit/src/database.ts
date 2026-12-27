@@ -9,12 +9,24 @@ export interface DatabaseOptions {
   url: string;
   poolMax: number;
   schema: string;
+  // Commits stop waiting for the WAL flush: only for data that can be rebuilt (read models,
+  // delivery records), where a crash losing the last fraction of a second costs nothing real.
+  asyncCommit?: boolean;
 }
 
 // Each service owns one Postgres schema. Tables are schema-qualified in every query rather than
 // relying on search_path, which connection poolers in transaction mode do not preserve.
-export function createDatabase<DB>({ url, poolMax, schema }: DatabaseOptions): Kysely<DB> {
-  const pool = new pg.Pool({ connectionString: url, max: poolMax });
+export function createDatabase<DB>({
+  url,
+  poolMax,
+  schema,
+  asyncCommit = false,
+}: DatabaseOptions): Kysely<DB> {
+  const pool = new pg.Pool({
+    connectionString: url,
+    max: poolMax,
+    ...(asyncCommit && { options: '-c synchronous_commit=off' }),
+  });
   return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) }).withSchema(schema);
 }
 

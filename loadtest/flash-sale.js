@@ -3,8 +3,8 @@
 //     -e BASE_URL=http://caddy grafana/k6:2.4.0 run flash-sale.js
 // Knobs (env): BASE_URL, STOCK, USERS, RATE (requests/s), DURATION, STORE, MAX_ERROR_RATE.
 // Fails if any unit is oversold or unaccounted for (checked against inventory's own ledger after
-// the run), if the error rate reaches MAX_ERROR_RATE (default 1%), or if p95 reaches P95_MS
-// (default 500).
+// the run), if the error rate reaches MAX_ERROR_RATE (default 1%), or, only when P95_MS is set,
+// if p95 reaches it.
 import http from 'k6/http';
 import { check } from 'k6';
 import { Counter, Gauge } from 'k6/metrics';
@@ -16,7 +16,11 @@ const STOCK = Number(__ENV.STOCK || 500);
 const USERS = Number(__ENV.USERS || 1000);
 const RATE = Number(__ENV.RATE || 1000);
 const DURATION = __ENV.DURATION || '30s';
-const P95_MS = Number(__ENV.P95_MS || 500);
+// Latency is reported always but gated only when P95_MS is set: what p95 can be depends on the
+// machine and the distance to it, while oversell and errors are judged everywhere.
+const P95_MS = __ENV.P95_MS ? Number(__ENV.P95_MS) : null;
+// A threshold that always holds still makes k6 report the tagged per-endpoint durations.
+const p95Below = (ms) => [ms === null ? 'p(95)>=0' : `p(95)<${ms}`];
 const MAX_ERROR_RATE = Number(__ENV.MAX_ERROR_RATE || 0.01);
 const PRODUCT = 'hot-1';
 
@@ -45,9 +49,9 @@ export const options = {
     oversold_units: ['value==0'],
     unaccounted_units: ['value==0'],
     http_req_failed: [`rate<${MAX_ERROR_RATE}`],
-    http_req_duration: [`p(95)<${P95_MS}`],
-    'http_req_duration{name:reserve}': [`p(95)<${P95_MS}`],
-    'http_req_duration{name:checkout}': [`p(95)<${P95_MS * 2}`],
+    http_req_duration: p95Below(P95_MS),
+    'http_req_duration{name:reserve}': p95Below(P95_MS),
+    'http_req_duration{name:checkout}': p95Below(P95_MS === null ? null : P95_MS * 2),
   },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
