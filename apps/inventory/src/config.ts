@@ -18,6 +18,8 @@ export const inventoryConfigSchema = z.object({
   ORDER_CONSUMER_ENABLED: z.stringbool().default(true),
   KAFKA_BROKERS: commaSeparatedSchema.default(['localhost:19092']),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }).default('redis://localhost:6380'),
+  // Where store locations live, for fulfilling from the nearest store.
+  CATALOG_URL: z.url().default('http://localhost:3002'),
   // Spike protection on POST /api/cart/reserve: per-user rate, then a bounded waiting room.
   RESERVE_RATE_LIMIT_PER_SECOND: z.coerce.number().int().positive().default(5),
   // Below the pool size: writers of a hot product queue on its row lock anyway, and holds,

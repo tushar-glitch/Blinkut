@@ -218,6 +218,10 @@ Responses are cached in Redis per store for `CATALOG_CACHE_TTL_MS` (default 2000
 
 When the buyer's store is sold out: the closest stores (up to `limit`, default 5, max 20) that still have the product, as `{"product_id", "stores": [{"store_id", "distance_km", "available"}]}`, nearest first. Distance is the great-circle (haversine) distance computed in Postgres against `catalog.stores`, which a migration seeds with 500 dark stores, 100 around each of Bengaluru, Mumbai, Delhi, Hyderabad and Chennai (`blr-001`..`maa-100`). Stores without a location, such as eval stores, are not returned.
 
+### `POST /api/cart/reserve-nearest`
+
+Fulfils from the nearest store that has stock: body `{"product_id", "qty", "lat", "lng"}` with the buyer's token, answer `{"reservation_id", "expires_at", "store_id", "distance_km"}`. Inventory asks the catalog for the five nearest stores showing enough stock and reserves at the first one that inventory itself confirms, in distance order, so a stale catalog only costs a try at the next store, never an oversell. It has the same rate limit and waiting room as reserve; 409 `SOLD_OUT` when no nearby store has enough, 503 with Retry-After if the store lookup is down. The reservation then goes through checkout like any other.
+
 ## Checkout
 
 ### `POST /api/checkout`
@@ -276,9 +280,9 @@ Every service serves Prometheus metrics at `/metrics` (not routed by the gateway
 
 Prometheus (`deploy/prometheus/prometheus.yml`) scrapes every replica of every service, found through Docker's DNS. Grafana is provisioned with the **Blinkut flash sale** dashboard (`deploy/grafana/dashboards/flash-sale.json`) and served read-only at `/grafana/` through the gateway (`GRAFANA_ADMIN_PASSWORD` for editing). Its rows: RED per service and route; reserve outcomes, waiting room and orders; outbox backlog age, catalog freshness and event throughput. Under a local 200 req/s run the catalog's p95 projection lag was about 2 s.
 
-Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog. A request that failed (5xx) is logged at `error` and one that was shed (429) at `warn`, so with `LOG_LEVEL=warn` (as on the deployment, where a line per successful request costs CPU at the peak) every failure is still recorded.
+Routes are labelled by template, never by raw URL. Logs are one JSON line per request (`route`, `statusCode`, `responseTimeMs`) carrying the `correlationId`, which also travels in every event envelope and on service-to-service calls, so one checkout can be followed through inventory, Kafka and the catalog. A request that failed (5xx) is logged at `error` and one that was shed (429) at `warn`. Sold-out answers (409), by far the most common response of a sale and already counted in `reservations_total`, are logged only at `debug`, so the deployment keeps every other request line at `info` (about a line per reservation, checkout, hold and webhook) without a flood at the peak.
 
-Grafana Alloy (`deploy/alloy/config.alloy`) ships every container's output to Loki (`deploy/loki/loki.yml`, kept 7 days), labelled by `service` and `level`. Grafana has Loki as a data source next to Prometheus, and the ops copilot searches it.
+Grafana Alloy (`deploy/alloy/config.alloy`) ships every container's output to Loki (`deploy/loki/loki.yml`, kept 7 days), labelled by `service` and `level`. Grafana has Loki as a data source next to Prometheus, and the dashboard's **Logs** row shows errors and warnings per service per minute next to the error lines themselves (search a `correlationId` there to follow one request). The ops copilot searches the same logs.
 
 ### Ops copilot (MCP)
 
@@ -387,7 +391,7 @@ On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 unit
 
 ### Chaos test
 
-`scripts/chaos.sh` runs the sale for 60 s (300 units, 200 req/s) against the running stack and, while it runs, kills Redpanda for 10 s, then kills inventory, then checkout (SIGKILL, restarted 5 s later). Errors are expected while a service is down, so only the invariants are judged: once the system settles (every order out of `PENDING_PAYMENT`, both outboxes fully published, the catalog equal to inventory for the store), no unit may be oversold or unaccounted for, something must have sold, and confirmed orders must equal units sold. CI runs it after the load test.
+`scripts/chaos.sh` runs the sale for 60 s (300 units, 200 req/s) against the running stack and, while it runs, kills Redpanda for 10 s, then kills inventory, then checkout (SIGKILL, restarted 5 s later). While inventory is down the script also requires the catalog to keep answering 200 for the store, since it reads only its own model. Errors are expected while a service is down, so otherwise only the invariants are judged: once the system settles (every order out of `PENDING_PAYMENT`, both outboxes fully published, the catalog equal to inventory for the store), no unit may be oversold or unaccounted for, something must have sold, and confirmed orders must equal units sold. CI runs it after the load test.
 
 A local run: 304 reservations won, 193 orders placed, settled to 174 `CONFIRMED` and 19 `FAILED`; ledger 15 available + 111 reserved + 174 sold = 300, catalog caught up, nothing lost in the outboxes. The 111 reserved are reservations whose checkout was refused while checkout or inventory was down; they return to sale when their TTL lapses.
 

@@ -1,4 +1,9 @@
-import { reserveRequestSchema, reserveResponseSchema } from '../http/cart.js';
+import {
+  reserveNearestRequestSchema,
+  reserveNearestResponseSchema,
+  reserveRequestSchema,
+  reserveResponseSchema,
+} from '../http/cart.js';
 import { nearestStoresResponseSchema, storeProductsResponseSchema } from '../http/catalog.js';
 import { checkoutRequestSchema, orderResponseSchema } from '../http/checkout.js';
 import { evalSetupRequestSchema, evalSetupResponseSchema } from '../http/eval.js';
@@ -38,6 +43,8 @@ export function buildOpenApi() {
         StoreProductsResponse: jsonSchema(storeProductsResponseSchema),
         NearestStoresResponse: jsonSchema(nearestStoresResponseSchema),
         ReserveRequest: jsonSchema(reserveRequestSchema, 'input'),
+        ReserveNearestRequest: jsonSchema(reserveNearestRequestSchema, 'input'),
+        ReserveNearestResponse: jsonSchema(reserveNearestResponseSchema),
         ReserveResponse: jsonSchema(reserveResponseSchema),
         CheckoutRequest: jsonSchema(checkoutRequestSchema, 'input'),
         Order: jsonSchema(orderResponseSchema),
@@ -118,6 +125,30 @@ export function buildOpenApi() {
               ...problem('OVERLOADED: rate limited or the waiting room is full'),
               headers: retryAfter,
             },
+          },
+        },
+      },
+      '/api/cart/reserve-nearest': {
+        post: {
+          operationId: 'reserveNearest',
+          tags: ['inventory'],
+          summary:
+            'Reserve from the nearest store that has the product, trying up to five stores in distance order',
+          security: bearer,
+          requestBody: { required: true, ...json('ReserveNearestRequest') },
+          responses: {
+            '201': {
+              description: 'Reserved at the store named',
+              ...json('ReserveNearestResponse'),
+            },
+            '400': problem('VALIDATION_FAILED'),
+            '401': problem('UNAUTHORIZED'),
+            '409': problem('SOLD_OUT: no nearby store has enough left'),
+            '429': {
+              ...problem('OVERLOADED: rate limited or the waiting room is full'),
+              headers: retryAfter,
+            },
+            '503': { ...problem('OVERLOADED: store lookup unavailable'), headers: retryAfter },
           },
         },
       },

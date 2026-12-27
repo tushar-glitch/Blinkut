@@ -50,8 +50,17 @@ export function createHttpApp(
     httpRequestDuration
       .labels(req.method, route, String(reply.statusCode))
       .observe(reply.elapsedTime / 1000);
-    // Failures and shedding stay visible even when the service only logs warnings and up.
-    const level = reply.statusCode >= 500 ? 'error' : reply.statusCode === 429 ? 'warn' : 'info';
+    // Failures and shedding always stand out. A sold-out answer is the most common response of a
+    // sale by far and says nothing new per request (reservations_total counts them), so it is
+    // logged only at debug.
+    const level =
+      reply.statusCode >= 500
+        ? 'error'
+        : reply.statusCode === 429
+          ? 'warn'
+          : reply.statusCode === 409
+            ? 'debug'
+            : 'info';
     req.log[level](
       {
         method: req.method,

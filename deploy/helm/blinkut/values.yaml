@@ -39,6 +39,7 @@ services:
     paths: [/api/cart, /api/eval]
     env:
       REDIS_URL: '{{ .Values.infrastructure.redisUrl }}'
+      CATALOG_URL: 'http://{{ .Release.Name }}-catalog:3002'
       EVAL_ENABLED: '{{ .Values.evalEnabled }}'
   catalog:
     port: 3002

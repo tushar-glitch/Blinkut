@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Chaos test: a flash sale while the broker and two services are killed mid-run.
 #   docker compose --profile app up -d --build --wait && scripts/chaos.sh
-# Passes only if, after recovery, no unit is oversold or unaccounted, every order has settled,
+# Passes only if the catalog keeps answering while inventory is down and, after recovery, no unit is oversold or unaccounted, every order has settled,
 # every outbox event is published and the catalog agrees with inventory.
 set -euo pipefail
 
@@ -19,7 +19,19 @@ k6=$!
 sleep 10; echo "chaos: killing redpanda";  docker compose kill redpanda
 sleep 10; echo "chaos: starting redpanda"; docker compose start redpanda
 sleep 5;  echo "chaos: killing inventory"; docker compose kill inventory
-sleep 5;  echo "chaos: starting inventory"; docker compose start inventory
+# The catalog must keep serving while inventory is down: it reads its own model, never inventory.
+sleep 1
+for i in 1 2 3; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/api/stores/$STORE/products")
+  echo "chaos: catalog answered $code with inventory down"
+  if [[ $code != 200 ]]; then
+    echo "chaos: FAILED: the catalog went down with inventory"
+    docker compose start inventory
+    exit 1
+  fi
+  sleep 1
+done
+sleep 1;  echo "chaos: starting inventory"; docker compose start inventory
 sleep 5;  echo "chaos: killing checkout";  docker compose kill checkout
 sleep 5;  echo "chaos: starting checkout"; docker compose start checkout
 

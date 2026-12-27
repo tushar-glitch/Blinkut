@@ -19,6 +19,7 @@ import { DATABASE, INVENTORY_SCHEMA, type InventoryDb } from './database/databas
 import { EvalSetupService } from './eval/eval-setup.service.js';
 import { EvalController } from './eval/eval.controller.js';
 import { CartController } from './reservations/cart.controller.js';
+import { NearestFulfilment } from './reservations/nearest-fulfilment.js';
 import { ReservationSweeper } from './reservations/reservation-sweeper.js';
 import { StockGate } from './reservations/stock-gate.js';
 import { InternalReservationsController } from './reservations/internal-reservations.controller.js';
@@ -67,6 +68,7 @@ export class AppModule {
         { provide: DATABASE, useValue: db },
         { provide: APP_FILTER, useClass: ProblemFilter },
         ReservationService,
+        NearestFulfilment,
         ReservationSweeper,
         StockGate,
         OrderSagaHandler,
