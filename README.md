@@ -381,7 +381,7 @@ Reading them:
 - **The 429s are the waiting room working**: at the peak, reserves beyond what the box can serve within 1 s are turned away with Retry-After instead of piling up.
 - **Achieved rate** is below the 1000 asked for because k6 runs out of virtual users while responses are slow at the peak.
 
-The same test from a machine in India (about 140 ms away) gave 818 req/s, no 429s, reserve p95 306 ms and checkout p95 3.4 s. Every service runs as several replicas behind the gateway, so the next step up is more machines, not different code; see "What breaks first at 10x" for where it would go first.
+The same test from a machine in India (about 140 ms away) gave 818 req/s, no 429s, reserve p95 306 ms and checkout p95 3.4 s. Every service runs as several replicas behind the gateway, so the next step up is more machines, not different code; see [What breaks first at 10x](#what-breaks-first-at-10x) for where it would go first.
 
 On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 units): **0 oversold, 0 unaccounted, 0.04% errors**; p95 is CPU-bound there too.
 
@@ -391,9 +391,53 @@ On a 4-vCPU laptop running every container plus k6 (300 req/s for 20 s, 300 unit
 
 A local run: 304 reservations won, 193 orders placed, settled to 174 `CONFIRMED` and 19 `FAILED`; ledger 15 available + 111 reserved + 174 sold = 300, catalog caught up, nothing lost in the outboxes. The 111 reserved are reservations whose checkout was refused while checkout or inventory was down; they return to sale when their TTL lapses.
 
+## Walkthrough notes
+
+### Consistency model
+
+- **Inventory is strongly consistent, and it is the only place a sale is decided.** Every reserve is one conditional `UPDATE ... WHERE available >= qty` on the product's stock row. Postgres serialises writers on that row and re-checks the condition after each wait, so concurrent buyers are linearised per store and product, and `available` can never go below zero. A 201 from reserve is authoritative; a 409 means sold out at that instant.
+- **Across services it is a saga with eventual consistency.** Checkout owns orders, inventory owns stock, and they agree through a synchronous hold (so the buyer gets an immediate answer) and then events. Every transition on either side is a compare-and-set on the current status, and payment status only moves forward, so retries, duplicate webhooks and redelivered events converge on one outcome. An Idempotency-Key maps to a deterministic order id, so concurrent retries land on the same order.
+- **The catalog is an eventually consistent read model**, typically a second or two behind inventory (`catalog_projection_lag_seconds`). It may briefly show a unit that has just sold, never the reverse harm: buying goes through inventory, which says 409. Writes are guarded by the aggregate version, so late or replayed events cannot roll it back, and each write invalidates its cache entry.
+- **Events are at least once and ordered per product.** State and event commit in one transaction (outbox); the relay publishes in commit order with one active relay per service, keyed by `storeId:productId`, so one product's events stay in one partition, in order. Consumers drop duplicates by event id and aggregate version.
+- **Durability is chosen per write.** Confirmations, releases, orders and payments wait for the disk. Two kinds of write do not: a reservation (a crash can lose the last fraction of a second of them, and those units simply return to stock, which can never oversell) and the step that moves a confirmed unit from reserved to sold (the sweeper redoes it if lost). The catalog and notification records are rebuildable and commit asynchronously too.
+
+### The hardest race
+
+**A payment that succeeds after we have given up on it.** The provider's webhook is delayed, dropped or duplicated on purpose. If an order stays unpaid past `PAYMENT_TIMEOUT_SECONDS`, waiting forever would strand stock, but failing it blindly could release a unit someone has in fact paid for, and the unit could be sold twice.
+
+The fix took three pieces:
+
+1. Before failing an overdue order, the sweeper **asks the provider**. A payment whose webhook was lost is confirmed, not failed.
+2. Every report, by webhook, by asking, on any checkout instance, is applied **under the order's row lock as a compare-and-set**, and payment status only moves forward. Whichever arrives second sees the first one's result.
+3. A success that arrives after the order already failed, or later than `CONFIRM_DEADLINE_SECONDS` (inventory's hold is a 900-second lease and may be gone), is **refunded, never confirmed**. A refund owed is retried until the provider confirms it.
+
+Inventory has the mirror image. A confirmation for a reservation the sweeper already released changes nothing (compare-and-set on `HELD`) and is logged as an error, so a unit is never both back on sale and sold.
+
+The race that cost the most to find was a performance one. Under a live sale, reserves crawled at about 60 a second although Postgres can update that row thousands of times a second. Sampling `pg_stat_activity` mid-sale showed every reserve waiting on the stock row's lock, held by payment confirmations that kept the row locked through a durable disk flush. Confirmations now commit durably without touching the stock row and move the counters in a separate, single-statement asynchronous step; reserves run as one statement committed inside the server. In the same test from India, requests shed with 429 went from 1,165 to none and reserve p95 from about 1.1 s to about 0.3 to 0.5 s.
+
+### Why Redpanda
+
+The brief needs per-product ordering, replay and idempotent consumers, which is a partitioned, retained log: Kafka's model.
+
+- **Ordering per key:** events are keyed by `storeId:productId`, so each product's history lands in one partition and is consumed in order. RabbitMQ and SQS standard queues do not give that per key; SQS FIFO does, at low throughput per group and only on AWS.
+- **Replay:** a retained log can be re-read. `catalog rebuild` replays inventory's events into a fresh read model, and the DLQ redrive re-sends dead letters. A queue that deletes on acknowledgement cannot do this.
+- **Consumer groups:** each service consumes at its own pace and scales by adding instances.
+- **Why Redpanda rather than Apache Kafka:** it speaks the Kafka protocol (we use Confluent's Kafka client), so moving to a managed Kafka is a configuration change. It is a single binary with no JVM or ZooKeeper, so it fits on the same free 4-core VM as everything else. Redis Streams was the lighter alternative, but it is memory-bound and its retention and partitioning are weaker.
+
+### What breaks first at 10x
+
+Measured on the deployment, in order:
+
+1. **CPU on the single VM, today.** At about 800 req/s the four cores are 95 to 100% busy during the sell-out seconds, which is why p95 rises. Every service is stateless and already runs as several replicas behind the gateway (and in the Helm chart, with autoscaling), so this is fixed with more machines, not different code.
+2. **The hot stock row.** All reservations of one product at one store serialise on one row. A single Postgres row on this VM takes about 4,000 to 7,700 such updates a second (pgbench). That is enough for 10x across 20 products at 500 stores, because the traffic is spread over 10,000 rows, but not for 10x on one product at one store. The fix is to split a hot product's stock into N bucket rows and reserve from a random one, which keeps the same no-oversell guarantee per bucket. The sold-out gate already keeps the row out of it once stock is gone: after sell-out, 409s are answered from memory.
+3. **Postgres write throughput.** An order costs about 19 commits across the four services' schemas. Each service already owns its schema, so the next step is separate Postgres instances per service, then read replicas for the catalog.
+4. **The outbox relay.** One active relay per service (an advisory lock keeps per-key order) publishes in batches every 100 ms. At 10x it would be partitioned by key range across relays.
+5. **The waiting room is per process.** Each replica admits its own share, which is fine with the gateway's least-connections balancing. A strict global queue would move into Redis.
+6. **The mock payment provider** keeps state in memory and runs as one replica, but a real provider would replace it.
+
 ## Status
 
-Every service the brief asks for is built, tested and deployed: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability with logs and metrics, and the ops copilot. The load test passes against the deployment. Next: the walkthrough notes (consistency model, hardest race, broker choice, what breaks first at 10x).
+Every service the brief asks for is built, tested and deployed: inventory, catalog, checkout with the payment saga, the mock provider, the notification worker, observability with logs and metrics, and the ops copilot. The load test passes against the deployment. The walkthrough notes cover the consistency model, the hardest race, the broker choice and what breaks first at 10x.
 
 ## Requirements
 
