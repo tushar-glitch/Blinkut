@@ -16,3 +16,5 @@ coverage/
 .secrets/
 *.key
 *.pem
+problem-statement.txt
+SESSION_HANDOVER.md
