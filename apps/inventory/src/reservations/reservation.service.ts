@@ -5,7 +5,7 @@ import {
   type InventoryEvent,
 } from '@blinkut/contracts';
 import { counter } from '@blinkut/service-kit';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { INVENTORY_CONFIG, type InventoryConfig } from '../config.js';
 import { DATABASE, type InventoryDb } from '../database/database.js';
@@ -65,6 +65,8 @@ interface ReservationRef {
 
 @Injectable()
 export class ReservationService {
+  private readonly logger = new Logger(ReservationService.name);
+
   constructor(
     @Inject(DATABASE) private readonly db: InventoryDb,
     @Inject(INVENTORY_CONFIG)
@@ -198,18 +200,59 @@ export class ReservationService {
     return row?.status;
   }
 
-  confirm(reservationId: string, orderId: string): Promise<TransitionResult> {
-    return this.db.transaction().execute(async (trx) => {
-      const reservation = await trx
-        .updateTable('reservations')
-        .set({ status: 'CONFIRMED', updated_at: sql<Date>`now()` })
-        .where('id', '=', reservationId)
-        .where('status', '=', 'HELD')
-        .where('order_id', '=', orderId)
-        .returning(['id', 'store_id', 'product_id', 'quantity'])
-        .executeTakeFirst();
-      if (!reservation) return 'SKIPPED';
+  // Two steps, so the hot stock row is never locked across a disk flush, which under a flash sale
+  // stalls every buyer queued on that row. The confirmation itself is one durable statement on the
+  // reservation alone, and from then on the unit is sold: a confirmation never changes
+  // `available`, so no later step can oversell. Moving it from reserved to sold, with its event,
+  // follows in a fast asynchronous commit; if that is lost, the sweeper settles it again.
+  async confirm(reservationId: string, orderId: string): Promise<TransitionResult> {
+    const reservation = await this.db
+      .updateTable('reservations')
+      .set({ status: 'CONFIRMED', stock_settled: false, updated_at: sql<Date>`now()` })
+      .where('id', '=', reservationId)
+      .where('status', '=', 'HELD')
+      .where('order_id', '=', orderId)
+      .returning(['id', 'store_id', 'product_id', 'quantity', 'order_id'])
+      // A check constraint makes every CONFIRMED reservation carry its order.
+      .$narrowType<{ order_id: string }>()
+      .executeTakeFirst();
+    if (!reservation) return 'SKIPPED';
+    try {
+      await this.settle(reservation);
+    } catch (error) {
+      this.logger.warn(`settling ${reservationId} failed, the sweeper retries: ${String(error)}`);
+    }
+    return 'APPLIED';
+  }
 
+  // Confirmations whose settle step never committed (a crash, a lost async commit).
+  async settleUnsettled(limit: number): Promise<number> {
+    const due = await this.db
+      .selectFrom('reservations')
+      .select(['id', 'store_id', 'product_id', 'quantity', 'order_id'])
+      .where('status', '=', 'CONFIRMED')
+      .where('stock_settled', '=', false)
+      .where('updated_at', '<', sql<Date>`now() - interval '2 seconds'`)
+      .orderBy('updated_at')
+      .limit(limit)
+      .$narrowType<{ order_id: string }>()
+      .execute();
+    for (const reservation of due) await this.settle(reservation);
+    return due.length;
+  }
+
+  private settle(reservation: ReservationRef & { order_id: string }): Promise<void> {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL synchronous_commit = off`.execute(trx);
+      // Claiming the flag first makes a concurrent settle of the same reservation a no-op.
+      const claimed = await trx
+        .updateTable('reservations')
+        .set({ stock_settled: true })
+        .where('id', '=', reservation.id)
+        .where('stock_settled', '=', false)
+        .returning('id')
+        .executeTakeFirst();
+      if (!claimed) return;
       await this.moveStock(
         trx,
         reservation,
@@ -218,12 +261,11 @@ export class ReservationService {
           storeId: reservation.store_id,
           productId: reservation.product_id,
           stock: { available: 0, reserved: 0 },
-          reservationId,
-          orderId,
+          reservationId: reservation.id,
+          orderId: reservation.order_id,
           quantity: reservation.quantity,
         }),
       );
-      return 'APPLIED';
     });
   }
 

@@ -59,6 +59,8 @@ export class EvalSetupService {
           .where('reservations.store_id', '=', storeId)
           .where('reservations.product_id', '=', productId)
           .where('reservations.status', '=', 'CONFIRMED')
+          // Until settled, a confirmed unit is still counted in reserved.
+          .where('reservations.stock_settled', '=', true)
           .$asScalar()
           .as('sold'),
       ])
@@ -99,6 +101,14 @@ export class EvalSetupService {
         .where('store_id', '=', storeId)
         .where('product_id', '=', productId)
         .where('status', 'in', ['ACTIVE', 'HELD'])
+        .execute();
+      // Their counters were just reset with the stock; settling them later would move them twice.
+      await trx
+        .updateTable('reservations')
+        .set({ stock_settled: true })
+        .where('store_id', '=', storeId)
+        .where('product_id', '=', productId)
+        .where('stock_settled', '=', false)
         .execute();
 
       await appendToOutbox(

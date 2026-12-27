@@ -39,6 +39,8 @@ export class ReservationSweeper implements OnApplicationBootstrap, OnApplication
       total += released;
     } while (released === BATCH_SIZE && !this.poller.stopping);
     if (total > 0) this.logger.log(`released ${String(total)} expired reservations`);
+    const settled = await this.reservations.settleUnsettled(BATCH_SIZE);
+    if (settled > 0) this.logger.warn(`settled ${String(settled)} confirmations left unsettled`);
     return total;
   }
 }

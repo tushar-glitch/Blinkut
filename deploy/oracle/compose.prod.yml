@@ -1,8 +1,11 @@
 # Production overrides for a single VM: the gateway on 80/443 with automatic HTTPS for
 # SITE_ADDRESS, and certificates kept across restarts. Used by deploy/oracle/setup.sh.
 services:
-  # One Node process saturates a core at ~850 reserves/s; Caddy spreads load over both.
+  # One Node process saturates a core under the sale; Caddy spreads load over the replicas.
   inventory:
+    deploy:
+      replicas: 2
+  checkout:
     deploy:
       replicas: 2
   caddy:

@@ -25,6 +25,8 @@ export interface ReservationsTable {
   status: ReservationStatus;
   order_id: string | null;
   release_reason: ReleaseReason | null;
+  // False between a confirmation and its move of the stock counters.
+  stock_settled: Generated<boolean>;
   expires_at: Timestamp;
   created_at: Timestamp;
   updated_at: Timestamp;

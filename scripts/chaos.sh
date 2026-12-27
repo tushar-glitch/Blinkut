@@ -33,6 +33,7 @@ while :; do
     SELECT (SELECT count(*) FROM checkout.orders WHERE store_id = '$STORE' AND status = 'PENDING_PAYMENT')
          || ' ' || (SELECT count(*) FROM inventory.outbox WHERE published_at IS NULL)
          + (SELECT count(*) FROM checkout.outbox WHERE published_at IS NULL)
+         + (SELECT count(*) FROM inventory.reservations WHERE status = 'CONFIRMED' AND NOT stock_settled)
          || ' ' || (SELECT count(*) FROM inventory.stock_items s
                     LEFT JOIN catalog.store_products c USING (store_id, product_id)
                     WHERE s.store_id = '$STORE' AND c.available IS DISTINCT FROM s.available)")
@@ -49,7 +50,7 @@ ledger=$(sql "
   SELECT s.available || ' ' || s.reserved || ' ' || coalesce(sum(r.quantity), 0)
   FROM inventory.stock_items s
   LEFT JOIN inventory.reservations r
-    ON r.store_id = s.store_id AND r.product_id = s.product_id AND r.status = 'CONFIRMED'
+    ON r.store_id = s.store_id AND r.product_id = s.product_id AND r.status = 'CONFIRMED' AND r.stock_settled
   WHERE s.store_id = '$STORE' AND s.product_id = '$PRODUCT'
   GROUP BY s.available, s.reserved")
 read -r available reserved sold <<<"$ledger"

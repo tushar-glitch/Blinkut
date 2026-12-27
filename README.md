@@ -166,13 +166,15 @@ ACTIVE --hold(order)--> HELD --confirm--> CONFIRMED
   +--expired--> RELEASED <+--payment failed / timed out / lease lapsed
 ```
 
-Every transition is a compare-and-set on the current status, so a retried or duplicated call changes nothing the second time. Confirm takes the units out of `reserved`; a release returns them to `available`. Each writes its event to the outbox in the same transaction.
+Every transition is a compare-and-set on the current status, so a retried or duplicated call changes nothing the second time. A release returns the units to `available`, writing its event to the outbox in the same transaction.
+
+Confirm is split in two so the product's stock row, the one every buyer queues on, is never locked across a disk flush (under a sale that stalled reserves behind every payment confirmation). First one durable statement marks the reservation `CONFIRMED` with `stock_settled = false`: from that moment the unit is sold, and since a confirmation never touches `available` no later step can oversell. Then a fast asynchronous commit moves the units out of `reserved` and writes the `inventory.reservation-confirmed` event. If that commit is lost (a crash), the sweeper settles the confirmation again; claiming the flag makes a duplicate settle a no-op. Until settled, a confirmed unit is counted in `reserved`, so the ledger always adds up.
 
 - **Hold** is synchronous: checkout calls `POST /internal/reservations/:id/hold` (`x-internal-token`, body `{"user_id", "order_id"}`) and gets back store, product, quantity and unit price, or 409 `RESERVATION_UNAVAILABLE`. Holding again for the same order succeeds again, so checkout retries are safe.
 - A hold is a **lease** of `RESERVATION_HOLD_SECONDS` (default 900). Checkout fails unpaid orders far sooner, so the lease only matters if checkout crashed mid-saga: then the sweeper takes the units back (`PAYMENT_TIMEOUT`) instead of stranding them.
 - **Confirm and release** arrive as events: inventory consumes `checkout.orders.v1` (group `inventory-order-saga`); `order.confirmed` confirms, `order.failed` releases. Both are compare-and-set, so redelivery is harmless. A confirm for a reservation that was already released is logged as an error for reconciliation.
 
-A sweeper releases expired reservations and lapsed holds every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
+A sweeper settles stray confirmations and releases expired reservations and lapsed holds every `RESERVATION_SWEEP_INTERVAL_MS` (default 1000, 0 disables) in batches, using `FOR UPDATE SKIP LOCKED` so any number of instances can sweep at once.
 
 ### Spike protection
 

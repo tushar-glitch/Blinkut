@@ -152,6 +152,34 @@ describe('reservation lifecycle', () => {
       expect(await service.confirm(reservationId, randomUUID())).toBe('SKIPPED');
       expect(await stockOf(item)).toEqual({ available: 4, reserved: 1 });
     });
+
+    it('settles a confirmation whose stock move was lost, exactly once', async () => {
+      const item = await seedStock(5);
+      const reservationId = await reserve(item, 2);
+      const orderId = randomUUID();
+      await service.hold({ reservationId, userId: 'user-1', orderId });
+      // What a crash between the two steps leaves behind: confirmed, counters not yet moved.
+      await testDb.db
+        .updateTable('reservations')
+        .set({
+          status: 'CONFIRMED',
+          stock_settled: false,
+          updated_at: sql<Date>`now() - interval '1 minute'`,
+        })
+        .where('id', '=', reservationId)
+        .execute();
+      expect(await stockOf(item)).toEqual({ available: 3, reserved: 2 });
+
+      const settled = await Promise.all([service.settleUnsettled(10), service.settleUnsettled(10)]);
+
+      expect(settled.reduce((a, b) => a + b)).toBeGreaterThanOrEqual(1);
+      expect(await stockOf(item)).toEqual({ available: 3, reserved: 0 });
+      expect(await lastEvent(item)).toMatchObject({
+        eventType: 'inventory.reservation-confirmed',
+        payload: { reservationId, orderId, stock: { available: 3, reserved: 0 } },
+      });
+      expect(await service.settleUnsettled(10)).toBe(0);
+    });
   });
 
   describe('release', () => {
